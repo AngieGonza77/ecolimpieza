@@ -1,7 +1,10 @@
 import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
-import { CAJA_KEY, HOME_KEY, INVENTORY_KEY } from './data'
-import type { UnidadBase } from './types'
+import { CONFIG_KEY, USUARIOS_KEY } from './admin-data'
+import type { MetodoPago } from './caja'
+import { CAJA_KEY, HOME_KEY, INVENTORY_KEY, VENTAS_KEY } from './data'
+import { SESSION_KEY } from './session'
+import type { Rol, UnidadBase } from './types'
 
 export type NewPresentation = {
   nombre: string
@@ -19,10 +22,26 @@ export type NewProduct = {
   presentaciones: NewPresentation[]
 }
 
+export type PresentationDraft = NewPresentation & { id: string | null; activo: boolean }
+
+export type ProductChanges = {
+  nombre: string
+  categoria: string | null
+  es_granel: boolean
+  stock_minimo: number
+}
+
+export type SaleItem = { producto_id: string; presentacion_id: string; cantidad: number; precio_unitario: number }
+export type SalePayment = { metodo: MetodoPago; monto: number }
+
 const CAJA_OPERATIVA_STATES = ['abierta', 'cierre_informativo']
 
 function refreshCajaViews() {
   return Promise.all([mutate(CAJA_KEY), mutate(HOME_KEY)])
+}
+
+function refreshVentas() {
+  return mutate((key) => typeof key === 'string' && key.startsWith(VENTAS_KEY))
 }
 
 export async function createProduct(input: NewProduct): Promise<void> {
@@ -47,6 +66,54 @@ export async function createProduct(input: NewProduct): Promise<void> {
   if (presentationsError) throw presentationsError
 
   await mutate(INVENTORY_KEY)
+}
+
+export async function saveProduct(input: {
+  productoId: string
+  producto: ProductChanges
+  presentaciones: PresentationDraft[]
+}): Promise<void> {
+  const supabase = createClient()
+
+  const { error: productError } = await supabase
+    .from('productos')
+    .update({ ...input.producto, updated_at: new Date().toISOString() })
+    .eq('id', input.productoId)
+  if (productError) throw productError
+
+  for (const { id, activo, ...presentation } of input.presentaciones) {
+    const values = { ...presentation, activo }
+    const { error } = id
+      ? await supabase.from('presentaciones').update(values).eq('id', id)
+      : await supabase.from('presentaciones').insert({ ...values, producto_id: input.productoId })
+    if (error) throw error
+  }
+
+  await mutate(INVENTORY_KEY)
+}
+
+export async function removeProduct(productoId: string): Promise<'deleted' | 'deactivated'> {
+  const supabase = createClient()
+
+  const [movimientos, detalles] = await Promise.all([
+    supabase.from('movimientos_inventario').select('id', { count: 'exact', head: true }).eq('producto_id', productoId),
+    supabase.from('detalle_ventas').select('id', { count: 'exact', head: true }).eq('producto_id', productoId),
+  ])
+  if (movimientos.error) throw movimientos.error
+  if (detalles.error) throw detalles.error
+
+  const hasHistory = (movimientos.count ?? 0) > 0 || (detalles.count ?? 0) > 0
+  if (hasHistory) {
+    const { error } = await supabase.from('productos').update({ activo: false, updated_at: new Date().toISOString() }).eq('id', productoId)
+    if (error) throw error
+    await mutate(INVENTORY_KEY)
+    return 'deactivated'
+  }
+
+  const { error } = await supabase.from('productos').delete().eq('id', productoId)
+  if (error) throw error
+  await mutate(INVENTORY_KEY)
+  return 'deleted'
 }
 
 export async function registerEntry(input: { productoId: string; cantidadBase: number; nota: string | null }): Promise<void> {
@@ -108,25 +175,12 @@ export async function closeCaja(input: {
   await refreshCajaViews()
 }
 
-export async function reopenCaja(input: { cajaId: string; estadoAnterior: string; profileId: string }): Promise<void> {
-  const supabase = createClient()
-  const { data, error } = await supabase
-    .from('caja_sesiones')
-    .update({ estado: 'abierta' })
-    .eq('id', input.cajaId)
-    .eq('estado', input.estadoAnterior)
-    .select('id')
-  if (error) throw error
-  if (!data?.length) throw new Error('La caja ya cambió de estado. Actualiza la página.')
-
-  const { error: auditError } = await supabase.from('audit_logs').insert({
-    actor_id: input.profileId,
-    accion: 'caja_reabierta',
-    tabla: 'caja_sesiones',
-    registro_id: input.cajaId,
-    detalles: { estado_anterior: input.estadoAnterior },
+export async function reopenCaja(input: { cajaId: string; motivo: string }): Promise<void> {
+  const { error } = await createClient().rpc('eco_reabrir_caja', {
+    p_caja_id: input.cajaId,
+    p_motivo: input.motivo,
   })
-  if (auditError) throw auditError
+  if (error) throw error
 
   await refreshCajaViews()
 }
@@ -150,4 +204,70 @@ export async function registerGasto(input: {
   if (error) throw error
 
   await refreshCajaViews()
+}
+
+export async function registerSale(input: {
+  cajaId: string
+  cantidadEnvases: number
+  items: SaleItem[]
+  pagos: SalePayment[]
+}): Promise<string> {
+  const { data, error } = await createClient().rpc('eco_registrar_venta', {
+    p_caja_id: input.cajaId,
+    p_cantidad_envases: input.cantidadEnvases,
+    p_items: input.items,
+    p_pagos: input.pagos,
+  })
+  if (error) throw new Error(error.message)
+
+  await Promise.all([mutate(INVENTORY_KEY), refreshCajaViews(), refreshVentas()])
+  return data as string
+}
+
+export async function deleteVenta(input: { ventaId: string; motivo: string }): Promise<void> {
+  const { error } = await createClient().rpc('eco_eliminar_venta', {
+    p_venta_id: input.ventaId,
+    p_motivo: input.motivo,
+  })
+  if (error) throw error
+
+  await Promise.all([mutate(INVENTORY_KEY), refreshCajaViews(), refreshVentas()])
+}
+
+export async function saveConfiguracion(input: { nombreNegocio: string; descuentoEnvase: number }): Promise<void> {
+  const { data, error } = await createClient()
+    .from('configuracion')
+    .update({
+      nombre_negocio: input.nombreNegocio,
+      descuento_envase: input.descuentoEnvase,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', 1)
+    .select('id')
+  if (error) throw error
+  if (!data?.length) throw new Error('No se encontró la configuración del negocio.')
+
+  await mutate(CONFIG_KEY)
+}
+
+export async function updateOwnName(profileId: string, nombreCompleto: string): Promise<void> {
+  const { error } = await createClient()
+    .from('profiles')
+    .update({ nombre_completo: nombreCompleto, updated_at: new Date().toISOString() })
+    .eq('id', profileId)
+  if (error) throw error
+
+  await mutate(SESSION_KEY)
+}
+
+export async function updateUsuario(input: { targetId: string; nombre: string; rol: Rol; activo: boolean }): Promise<void> {
+  const { error } = await createClient().rpc('eco_admin_actualizar_usuario', {
+    p_target_id: input.targetId,
+    p_nombre_completo: input.nombre,
+    p_rol: input.rol,
+    p_activo: input.activo,
+  })
+  if (error) throw error
+
+  await mutate(USUARIOS_KEY)
 }

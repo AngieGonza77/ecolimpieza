@@ -16,10 +16,14 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { CajaView } from '@/components/caja-view'
+import { ConfiguracionView } from '@/components/configuracion-view'
 import { GastoView } from '@/components/gasto-view'
 import { HomeView } from '@/components/home-view'
+import { InformesView } from '@/components/informes-view'
 import { InventoryView } from '@/components/inventory-view'
+import { NuevaVentaView } from '@/components/nueva-venta-view'
 import { PlaceholderView } from '@/components/placeholder-view'
+import { UsuariosView } from '@/components/usuarios-view'
 import { VentasView } from '@/components/ventas-view'
 import { Brand } from '@/components/ui-pieces'
 import { signOut } from '@/lib/ecolimpieza/session'
@@ -61,6 +65,10 @@ export function AppShell({ profile }: { profile: Profile }) {
     if (section === 'Caja y cierres') return <CajaView profile={profile} />
     if (section === 'Registrar gasto') return <GastoView profile={profile} />
     if (section === 'Mis ventas') return <VentasView profile={profile} />
+    if (section === 'Nueva venta') return <NuevaVentaView profile={profile} />
+    if (isJefa && section === 'Informes') return <InformesView />
+    if (isJefa && section === 'Usuarios') return <UsuariosView profile={profile} />
+    if (isJefa && section === 'Configuración') return <ConfiguracionView profile={profile} />
     return <PlaceholderView title={section} />
   }
 

@@ -45,7 +45,7 @@ export type VentasData = { ventas: VentaListItem[]; nombres: Record<string, stri
 
 type QueryResult<T> = { data: T[] | null; error: { message: string } | null }
 
-function rowsOf<T>(result: QueryResult<T>): T[] {
+export function rowsOf<T>(result: QueryResult<T>): T[] {
   if (result.error) throw new Error(result.error.message)
   return result.data ?? []
 }

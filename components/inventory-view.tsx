@@ -25,7 +25,6 @@ export function InventoryView({ isJefa }: { isJefa: boolean }) {
   const presentacionesPorProducto = useMemo(() => {
     const groups = new Map<string, NonNullable<typeof data>['presentaciones']>()
     for (const presentacion of data?.presentaciones ?? []) {
-      if (!presentacion.activo) continue
       groups.set(presentacion.producto_id, [...(groups.get(presentacion.producto_id) ?? []), presentacion])
     }
     return groups

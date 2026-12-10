@@ -41,7 +41,7 @@ export function CajaView({ profile }: { profile: Profile }) {
           <ReopenPanel caja={data.caja} error={reopenError} onReopen={async (caja: CajaSesion) => {
             setReopenError('')
             try {
-              await reopenCaja({ cajaId: caja.id, estadoAnterior: caja.estado, profileId: profile.id })
+              await reopenCaja({ cajaId: caja.id, motivo: 'Reapertura autorizada por jefa' })
             } catch {
               setReopenError('No se pudo reabrir la caja. Actualiza la página e intenta de nuevo.')
             }
