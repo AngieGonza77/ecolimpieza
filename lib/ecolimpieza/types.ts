@@ -53,4 +53,10 @@ export type CajaSesion = {
   created_at: string
 }
 
-export type Gasto = { id: string; concepto: string; valor: number; created_at: string }
+export type Gasto = {
+  id: string
+  concepto: string
+  valor: number
+  comprobante_url: string | null
+  created_at: string
+}

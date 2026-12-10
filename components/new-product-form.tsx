@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
+import { ImagenField } from '@/components/imagen-field'
 import { PresentacionFields, type PresentacionCampos } from '@/components/presentacion-fields'
 import { createProduct, type NewPresentation } from '@/lib/ecolimpieza/mutations'
 import { TAMANOS_POR_UNIDAD, OTRA_PRESENTACION } from '@/lib/ecolimpieza/presentaciones'
@@ -142,10 +143,7 @@ export function NewProductForm({ onDone, profileId }: { onDone: () => void; prof
               ))}
             </select>
           </label>
-          <label className="form-field">
-            Foto del producto (URL, opcional)
-            <input type="url" className="eco-input" placeholder="https://..." value={imagenUrl} onChange={(event) => setImagenUrl(event.target.value)} />
-          </label>
+          <ImagenField value={imagenUrl} onChange={setImagenUrl} />
           <label className="form-field">
             <span>¿Es a granel?</span>
             <input type="checkbox" checked={esGranel} onChange={(event) => setEsGranel(event.target.checked)} />

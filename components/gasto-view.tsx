@@ -1,13 +1,13 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useState, type ChangeEvent, type FormEvent } from 'react'
 import useSWR from 'swr'
-import { formatActivityDate } from '@/lib/ecolimpieza/dates'
+import { GastoList } from '@/components/gasto-list'
 import { isCajaOperational } from '@/lib/ecolimpieza/caja'
 import { CAJA_KEY, fetchCajaData } from '@/lib/ecolimpieza/data'
 import { registerGasto } from '@/lib/ecolimpieza/mutations'
 import type { Profile } from '@/lib/ecolimpieza/types'
-import { formatCurrency } from '@/lib/ecolimpieza/units'
+import { subirComprobante } from '@/lib/ecolimpieza/uploads'
 
 export function GastoView({ profile }: { profile: Profile }) {
   const { data, error } = useSWR(CAJA_KEY, fetchCajaData)
@@ -44,21 +44,7 @@ export function GastoView({ profile }: { profile: Profile }) {
         <div className="panel-title">
           <h2 id="gastos-dia-title">Gastos de la caja</h2>
         </div>
-        {data.gastos.length === 0 ? (
-          <p className="muted-note">Aún no hay gastos registrados en esta caja.</p>
-        ) : (
-          <ul className="activity-list">
-            {data.gastos.map((gasto) => (
-              <li key={gasto.id} className="activity-item">
-                <div>
-                  <b>{gasto.concepto}</b>
-                  <small>{formatActivityDate(gasto.created_at)}</small>
-                </div>
-                <strong>−{formatCurrency(gasto.valor)}</strong>
-              </li>
-            ))}
-          </ul>
-        )}
+        <GastoList gastos={data.gastos} isJefa={profile.rol === 'jefa'} />
       </section>
     </>
   )
@@ -69,27 +55,26 @@ function GastoForm({ cajaId, profileId }: { cajaId: string; profileId: string })
   const [valor, setValor] = useState('')
   const [autorizadoPor, setAutorizadoPor] = useState('Jefa - WhatsApp')
   const [constancia, setConstancia] = useState('')
+  const [recibo, setRecibo] = useState<File | null>(null)
+  const [reciboKey, setReciboKey] = useState(0)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+
+  function handleRecibo(event: ChangeEvent<HTMLInputElement>) {
+    setRecibo(event.target.files?.[0] ?? null)
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
     const valorNumero = Number(valor)
-    if (concepto.trim().length < 2) {
-      setError('El concepto debe tener al menos 2 caracteres.')
-      return
-    }
-    if (valor.trim() === '' || !Number.isFinite(valorNumero) || valorNumero <= 0) {
-      setError('El valor debe ser mayor que cero.')
-      return
-    }
-    if (autorizadoPor.trim().length < 2) {
-      setError('Indica quién autorizó el gasto.')
-      return
-    }
+    if (concepto.trim().length < 2) return setError('El concepto debe tener al menos 2 caracteres.')
+    if (valor.trim() === '' || !Number.isFinite(valorNumero) || valorNumero <= 0) return setError('El valor debe ser mayor que cero.')
+    if (autorizadoPor.trim().length < 2) return setError('Indica quién autorizó el gasto.')
+
     setSaving(true)
     try {
+      const comprobanteUrl = recibo ? await subirComprobante(recibo, 'gastos') : null
       await registerGasto({
         cajaId,
         profileId,
@@ -97,12 +82,15 @@ function GastoForm({ cajaId, profileId }: { cajaId: string; profileId: string })
         valor: valorNumero,
         autorizadoPor: autorizadoPor.trim(),
         constancia: constancia.trim() || null,
+        comprobanteUrl,
       })
       setConcepto('')
       setValor('')
       setConstancia('')
-    } catch {
-      setError('No se pudo registrar el gasto. Intenta de nuevo.')
+      setRecibo(null)
+      setReciboKey((current) => current + 1)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo registrar el gasto. Intenta de nuevo.')
     } finally {
       setSaving(false)
     }
@@ -131,6 +119,23 @@ function GastoForm({ cajaId, profileId }: { cajaId: string; profileId: string })
             Constancia de autorización (opcional)
             <input className="eco-input" value={constancia} onChange={(event) => setConstancia(event.target.value)} />
           </label>
+          <div className="form-field imagen-field">
+            <span>Foto de factura o recibo (opcional)</span>
+            <div className="imagen-actions">
+              <label className="ghost-btn file-btn">
+                {recibo ? `Recibo: ${recibo.name}` : 'Adjuntar foto de factura o recibo'}
+                <input
+                  key={reciboKey}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="sr-only"
+                  disabled={saving}
+                  onChange={handleRecibo}
+                />
+              </label>
+            </div>
+          </div>
         </div>
         <div className="form-actions">
           <button type="submit" className="primary-btn" disabled={saving}>

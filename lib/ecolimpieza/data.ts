@@ -9,7 +9,7 @@ export const VENTAS_KEY = 'ecolimpieza:ventas'
 
 const VENTA_COLUMNS = 'id,numero_venta,total,created_at'
 const VENTA_LIST_COLUMNS = 'id,numero_venta,total,cantidad_envases,descuento_envases,vendedora_id,created_at'
-const GASTO_COLUMNS = 'id,concepto,valor,created_at'
+const GASTO_COLUMNS = 'id,concepto,valor,comprobante_url,created_at'
 const PRODUCTO_COLUMNS = 'id,nombre,categoria,imagen_url,es_granel,unidad_base,stock_actual,stock_minimo,activo'
 const PRESENTACION_COLUMNS = 'id,producto_id,nombre,equivalencia_base,precio_venta,costo_opcional,activo'
 const MOVIMIENTO_COLUMNS = 'id,producto_id,tipo,cantidad_base,nota,created_at'

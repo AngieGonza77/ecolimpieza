@@ -5,6 +5,7 @@ import useSWR from 'swr'
 import { CircleDollarSign, ReceiptText, WalletCards } from 'lucide-react'
 import { CajaCloseForm } from '@/components/caja-close-form'
 import { CajaOpenForm } from '@/components/caja-open-form'
+import { GastoList } from '@/components/gasto-list'
 import { Metric } from '@/components/ui-pieces'
 import { METODOS_DIGITALES, resumenCaja } from '@/lib/ecolimpieza/caja'
 import { CAJA_KEY, fetchCajaData } from '@/lib/ecolimpieza/data'
@@ -101,6 +102,13 @@ export function CajaView({ profile }: { profile: Profile }) {
 
         <CajaCloseForm caja={caja} efectivoEsperado={resumen.efectivoEsperado} profileId={profile.id} />
       </div>
+
+      <section className="panel" aria-labelledby="gastos-caja-title" style={{ marginTop: 20 }}>
+        <div className="panel-title">
+          <h2 id="gastos-caja-title">Gastos de la caja</h2>
+        </div>
+        <GastoList gastos={data.gastos} isJefa={isJefa} />
+      </section>
     </>
   )
 }

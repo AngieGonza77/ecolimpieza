@@ -200,7 +200,7 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
                       onChange={(event) => updateCartItem(item.key, { cantidad: Math.max(Number(event.target.value) || 0, 0) })}
                     />
                   </label>
-                  {isJefa ? (
+                  {isJefa || item.presentacionId === null ? (
                     <label className="form-field">
                       Precio
                       <input
@@ -303,7 +303,6 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
           presentaciones={(inventario?.presentaciones ?? []).filter(
             (presentacion: Presentacion) => presentacion.producto_id === productoSeleccionado.id && presentacion.activo,
           )}
-          isJefa={isJefa}
           onAdd={(item) => {
             addToCart(item)
             setProductoSeleccionado(null)
@@ -318,18 +317,16 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
 function ProductoSheet({
   producto,
   presentaciones,
-  isJefa,
   onAdd,
   onClose,
 }: {
   producto: Producto
   presentaciones: Presentacion[]
-  isJefa: boolean
   onAdd: (item: Omit<CartItem, 'key'>) => void
   onClose: () => void
 }) {
   const unidad = toUnidad(producto.unidad_base)
-  const [seleccion, setSeleccion] = useState(presentaciones[0]?.id ?? (isJefa ? OTRA_MEDIDA : ''))
+  const [seleccion, setSeleccion] = useState(presentaciones[0]?.id ?? OTRA_MEDIDA)
   const [cantidad, setCantidad] = useState('1')
   const [descripcion, setDescripcion] = useState('')
   const [equivalencia, setEquivalencia] = useState('')
@@ -403,12 +400,10 @@ function ProductoSheet({
                 <strong>{formatCurrency(presentacion.precio_venta)}</strong>
               </label>
             ))}
-            {isJefa && (
-              <label className="sheet-option">
-                <input type="radio" name="presentacion" value={OTRA_MEDIDA} checked={esOtraMedida} onChange={() => setSeleccion(OTRA_MEDIDA)} />
-                <span>Otra medida / a granel</span>
-              </label>
-            )}
+            <label className="sheet-option">
+              <input type="radio" name="presentacion" value={OTRA_MEDIDA} checked={esOtraMedida} onChange={() => setSeleccion(OTRA_MEDIDA)} />
+              <span>Otra medida / a granel</span>
+            </label>
           </fieldset>
 
           {esOtraMedida && (

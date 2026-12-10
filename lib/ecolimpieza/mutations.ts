@@ -242,6 +242,7 @@ export async function registerGasto(input: {
   valor: number
   autorizadoPor: string
   constancia: string | null
+  comprobanteUrl: string | null
 }): Promise<void> {
   const { error } = await createClient().from('gastos').insert({
     caja_id: input.cajaId,
@@ -250,6 +251,17 @@ export async function registerGasto(input: {
     valor: input.valor,
     autorizado_por: input.autorizadoPor,
     constancia_autorizacion: input.constancia,
+    comprobante_url: input.comprobanteUrl,
+  })
+  if (error) throw error
+
+  await refreshCajaViews()
+}
+
+export async function deleteGasto(input: { gastoId: string; motivo: string }): Promise<void> {
+  const { error } = await createClient().rpc('eco_eliminar_gasto', {
+    p_gasto_id: input.gastoId,
+    p_motivo: input.motivo,
   })
   if (error) throw error
 

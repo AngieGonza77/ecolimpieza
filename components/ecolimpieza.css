@@ -95,3 +95,10 @@
 .sheet-option span{flex:1}
 .movement-in{color:#4f7d12;font-weight:700;white-space:nowrap}
 .movement-out{color:#c44747;font-weight:700;white-space:nowrap}
+.imagen-field{grid-column:1/-1;gap:8px}
+.imagen-preview{width:96px;height:96px;object-fit:cover;border-radius:12px;border:1px solid var(--line)}
+.imagen-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.file-btn{display:inline-flex;align-items:center;cursor:pointer;position:relative;max-width:100%}
+.file-btn:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.file-btn:has(input:disabled){opacity:.6;cursor:progress}
+.recibo-link{display:inline-block;margin-top:4px;color:var(--blue);font-size:12px;font-weight:600}
