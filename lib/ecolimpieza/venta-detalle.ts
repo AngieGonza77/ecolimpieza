@@ -28,7 +28,14 @@ type VentaRow = {
   created_at: string
 }
 
-type DetalleRow = { producto_id: string; presentacion_id: string; cantidad: number; precio_unitario: number; subtotal: number }
+type DetalleRow = {
+  producto_id: string
+  presentacion_id: string | null
+  descripcion_custom: string | null
+  cantidad: number
+  precio_unitario: number
+  subtotal: number
+}
 
 export async function fetchVentaDetalle(ventaId: string): Promise<VentaDetalle> {
   const supabase = createClient()
@@ -38,7 +45,10 @@ export async function fetchVentaDetalle(ventaId: string): Promise<VentaDetalle> 
       .from('ventas')
       .select('numero_venta,subtotal,descuento_envases,total,cantidad_envases,vendedora_id,created_at')
       .eq('id', ventaId),
-    supabase.from('detalle_ventas').select('producto_id,presentacion_id,cantidad,precio_unitario,subtotal').eq('venta_id', ventaId),
+    supabase
+      .from('detalle_ventas')
+      .select('producto_id,presentacion_id,descripcion_custom,cantidad,precio_unitario,subtotal')
+      .eq('venta_id', ventaId),
     supabase.from('pagos_venta').select('metodo,monto').eq('venta_id', ventaId),
     fetchConfiguracion(),
   ])
@@ -47,7 +57,9 @@ export async function fetchVentaDetalle(ventaId: string): Promise<VentaDetalle> 
   if (!venta) throw new Error('No encontramos esta venta.')
   const detalles = rowsOf<DetalleRow>(detallesRes)
   const productoIds = [...new Set(detalles.map((detalle) => detalle.producto_id))]
-  const presentacionIds = [...new Set(detalles.map((detalle) => detalle.presentacion_id))]
+  const presentacionIds = [
+    ...new Set(detalles.flatMap((detalle) => (detalle.presentacion_id ? [detalle.presentacion_id] : []))),
+  ]
 
   const [productosRes, presentacionesRes, perfilRes] = await Promise.all([
     supabase.from('productos').select('id,nombre').in('id', productoIds),
@@ -72,7 +84,8 @@ export async function fetchVentaDetalle(ventaId: string): Promise<VentaDetalle> 
     total: venta.total,
     lineas: detalles.map((detalle) => ({
       nombre: nombresProducto.get(detalle.producto_id) ?? 'Producto',
-      presentacion: nombresPresentacion.get(detalle.presentacion_id) ?? '',
+      presentacion:
+        (detalle.presentacion_id && nombresPresentacion.get(detalle.presentacion_id)) || detalle.descripcion_custom || '',
       cantidad: detalle.cantidad,
       precio: detalle.precio_unitario,
       subtotal: detalle.subtotal,

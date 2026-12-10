@@ -76,7 +76,7 @@ export function AppShell({ profile }: { profile: Profile }) {
     if (section === 'Nueva venta') return <NuevaVentaView profile={profile} />
     if (section === 'Registrar gasto') return <GastoView profile={profile} />
     if (section === 'Mis ventas') return <VentasView profile={profile} />
-    if (section === 'Productos e inventario') return <InventoryView isJefa={isJefa} />
+    if (section === 'Productos e inventario') return <InventoryView isJefa={isJefa} profileId={profile.id} />
     if (section === 'Caja y cierres') return <CajaView profile={profile} />
     if (isJefa && section === 'Informes') return <InformesView />
     if (isJefa && section === 'Usuarios') return <UsuariosView profile={profile} />

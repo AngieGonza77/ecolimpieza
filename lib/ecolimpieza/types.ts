@@ -1,11 +1,6 @@
 export type Rol = 'jefa' | 'vendedora'
 
-export type Profile = {
-  id: string
-  nombre_completo: string
-  rol: Rol
-  activo: boolean
-}
+export type Profile = { id: string; nombre_completo: string; rol: Rol; activo: boolean }
 
 export type UnidadBase = 'ml' | 'g' | 'unidad'
 
@@ -13,8 +8,9 @@ export type Producto = {
   id: string
   nombre: string
   categoria: string | null
+  imagen_url: string | null
   es_granel: boolean
-  unidad_base: string
+  unidad_base: UnidadBase
   stock_actual: number
   stock_minimo: number
   activo: boolean
@@ -39,12 +35,7 @@ export type MovimientoInventario = {
   created_at: string
 }
 
-export type Venta = {
-  id: string
-  numero_venta: number
-  total: number
-  created_at: string
-}
+export type Venta = { id: string; numero_venta: number; total: number; created_at: string }
 
 export type EstadoCaja = 'abierta' | 'cierre_informativo' | 'cerrada_definitiva'
 
@@ -62,9 +53,4 @@ export type CajaSesion = {
   created_at: string
 }
 
-export type Gasto = {
-  id: string
-  concepto: string
-  valor: number
-  created_at: string
-}
+export type Gasto = { id: string; concepto: string; valor: number; created_at: string }

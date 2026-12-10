@@ -1,10 +1,10 @@
 import { mutate } from 'swr'
 import { createClient } from '@/lib/supabase/client'
-import { CONFIG_KEY, USUARIOS_KEY } from './admin-data'
+import { CONFIG_KEY } from './admin-data'
 import type { MetodoPago } from './caja'
 import { CAJA_KEY, HOME_KEY, INVENTORY_KEY, VENTAS_KEY } from './data'
 import { SESSION_KEY } from './session'
-import type { Rol, UnidadBase } from './types'
+import type { UnidadBase } from './types'
 
 export type NewPresentation = {
   nombre: string
@@ -16,10 +16,13 @@ export type NewPresentation = {
 export type NewProduct = {
   nombre: string
   categoria: string | null
+  imagen_url: string | null
   es_granel: boolean
   unidad_base: UnidadBase
   stock_minimo: number
+  stock_inicial: number
   presentaciones: NewPresentation[]
+  profileId: string
 }
 
 export type PresentationDraft = NewPresentation & { id: string | null; activo: boolean }
@@ -27,14 +30,24 @@ export type PresentationDraft = NewPresentation & { id: string | null; activo: b
 export type ProductChanges = {
   nombre: string
   categoria: string | null
+  imagen_url: string | null
   es_granel: boolean
   stock_minimo: number
 }
 
-export type SaleItem = { producto_id: string; presentacion_id: string; cantidad: number; precio_unitario: number }
+export type SaleItem = {
+  producto_id: string
+  presentacion_id: string | null
+  cantidad: number
+  precio_unitario: number
+  equivalencia_custom?: number
+  descripcion_custom?: string
+}
+
 export type SalePayment = { metodo: MetodoPago; monto: number }
 
 const CAJA_OPERATIVA_STATES = ['abierta', 'cierre_informativo']
+const STOCK_EPSILON = 0.0005
 
 function refreshCajaViews() {
   return Promise.all([mutate(CAJA_KEY), mutate(HOME_KEY)])
@@ -52,13 +65,26 @@ export async function createProduct(input: NewProduct): Promise<void> {
     .insert({
       nombre: input.nombre,
       categoria: input.categoria,
+      imagen_url: input.imagen_url,
       es_granel: input.es_granel,
       unidad_base: input.unidad_base,
       stock_minimo: input.stock_minimo,
+      stock_actual: input.stock_inicial,
     })
     .select('id')
     .single()
   if (productError) throw productError
+
+  if (input.stock_inicial > 0) {
+    const { error: movementError } = await supabase.from('movimientos_inventario').insert({
+      producto_id: product.id,
+      usuario_id: input.profileId,
+      tipo: 'inventario_inicial',
+      cantidad_base: input.stock_inicial,
+      nota: 'Stock inicial al crear el producto',
+    })
+    if (movementError) throw movementError
+  }
 
   const { error: presentationsError } = await supabase.from('presentaciones').insert(
     input.presentaciones.map((presentation) => ({ ...presentation, producto_id: product.id })),
@@ -70,7 +96,10 @@ export async function createProduct(input: NewProduct): Promise<void> {
 
 export async function saveProduct(input: {
   productoId: string
+  profileId: string
   producto: ProductChanges
+  stockAnterior: number
+  stockNuevo: number
   presentaciones: PresentationDraft[]
 }): Promise<void> {
   const supabase = createClient()
@@ -80,6 +109,27 @@ export async function saveProduct(input: {
     .update({ ...input.producto, updated_at: new Date().toISOString() })
     .eq('id', input.productoId)
   if (productError) throw productError
+
+  const diferencia = input.stockNuevo - input.stockAnterior
+  if (Math.abs(diferencia) >= STOCK_EPSILON) {
+    const { data, error: stockError } = await supabase
+      .from('productos')
+      .update({ stock_actual: input.stockNuevo, updated_at: new Date().toISOString() })
+      .eq('id', input.productoId)
+      .eq('stock_actual', input.stockAnterior)
+      .select('id')
+    if (stockError) throw stockError
+    if (!data?.length) throw new Error('El stock cambió mientras editabas. Actualiza la página e intenta de nuevo.')
+
+    const { error: movementError } = await supabase.from('movimientos_inventario').insert({
+      producto_id: input.productoId,
+      usuario_id: input.profileId,
+      tipo: 'ajuste',
+      cantidad_base: Math.round(diferencia * 1000) / 1000,
+      nota: 'Ajuste de stock desde la edición del producto',
+    })
+    if (movementError) throw movementError
+  }
 
   for (const { id, activo, ...presentation } of input.presentaciones) {
     const values = { ...presentation, activo }
@@ -260,16 +310,4 @@ export async function updateOwnName(profileId: string, nombreCompleto: string): 
   if (!data?.length) throw new Error('Tu cuenta no tiene permiso para cambiar el nombre.')
 
   await mutate(SESSION_KEY)
-}
-
-export async function updateUsuario(input: { targetId: string; nombre: string; rol: Rol; activo: boolean }): Promise<void> {
-  const { error } = await createClient().rpc('eco_admin_actualizar_usuario', {
-    p_target_id: input.targetId,
-    p_nombre_completo: input.nombre,
-    p_rol: input.rol,
-    p_activo: input.activo,
-  })
-  if (error) throw error
-
-  await mutate(USUARIOS_KEY)
 }

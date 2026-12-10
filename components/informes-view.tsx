@@ -7,6 +7,8 @@ import { INFORME_KEY, fetchInforme, type InformeData } from '@/lib/ecolimpieza/a
 import { METODOS_DIGITALES } from '@/lib/ecolimpieza/caja'
 import { formatCurrency, formatQuantity } from '@/lib/ecolimpieza/units'
 
+const METODOS_REPORTE = ['Efectivo', ...METODOS_DIGITALES] as const
+
 function todayIso(): string {
   const today = new Date()
   const offset = today.getTimezoneOffset() * 60000
@@ -24,10 +26,10 @@ function sum(values: number[]): number {
 
 function summarize(data: InformeData) {
   const totalVendido = sum(data.ventas.map((venta) => venta.total))
-  const totalGastos = sum(data.gastos)
-  const porMetodo: Record<string, number> = { Efectivo: 0 }
-  for (const metodo of METODOS_DIGITALES) porMetodo[metodo] = 0
-  for (const pago of data.pagos) porMetodo[pago.metodo] = (porMetodo[pago.metodo] ?? 0) + pago.monto
+  const totalGastos = sum(data.gastos.map((gasto) => gasto.valor))
+  const porMetodo = Object.fromEntries(
+    METODOS_REPORTE.map((metodo) => [metodo, sum(data.pagos.filter((pago) => pago.metodo === metodo).map((pago) => pago.monto))]),
+  ) as Record<(typeof METODOS_REPORTE)[number], number>
 
   const porVendedora = new Map<string, number>()
   for (const venta of data.ventas) {
@@ -44,6 +46,7 @@ function summarize(data: InformeData) {
   return {
     totalVendido,
     totalGastos,
+    balanceNeto: totalVendido - totalGastos,
     numVentas: data.ventas.length,
     ticketPromedio: data.ventas.length ? totalVendido / data.ventas.length : 0,
     porMetodo,
@@ -55,26 +58,70 @@ function summarize(data: InformeData) {
   }
 }
 
-function csvCell(value: string | number): string {
+type CsvValue = string | number
+
+function csvCell(value: CsvValue): string {
   const text = String(value)
-  return /[",\n;]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+  return /[";\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+function buildCsv(data: InformeData, desde: string, hasta: string): string {
+  const resumen = summarize(data)
+  const filas: CsvValue[][] = []
+  const fecha = (iso: string) => new Date(iso).toLocaleString('es-CO')
+
+  filas.push([`Informe Ecolimpieza del ${desde} al ${hasta}`])
+  filas.push([])
+
+  filas.push(['DETALLE DE VENTAS'])
+  filas.push(['Fecha', '# Venta', 'Vendedora', 'Productos vendidos', 'Envases devueltos', 'Descuento', 'Total', 'Métodos de pago'])
+  for (const venta of data.ventas) {
+    const productos = data.detalles
+      .filter((detalle) => detalle.venta_id === venta.id)
+      .map((detalle) => `${formatQuantity(detalle.cantidad)} x ${data.productos[detalle.producto_id] ?? 'Producto'}`)
+      .join(' | ')
+    const pagos = data.pagos
+      .filter((pago) => pago.venta_id === venta.id)
+      .map((pago) => `${pago.metodo}: ${pago.monto}`)
+      .join(' | ')
+    filas.push([
+      fecha(venta.created_at),
+      venta.numero_venta,
+      data.nombres[venta.vendedora_id] ?? '',
+      productos,
+      venta.cantidad_envases,
+      venta.descuento_envases,
+      venta.total,
+      pagos,
+    ])
+  }
+  filas.push([])
+
+  filas.push(['DETALLE DE GASTOS'])
+  filas.push(['Fecha', 'Concepto', 'Autorizado por', 'Valor'])
+  for (const gasto of data.gastos) {
+    filas.push([fecha(gasto.created_at), gasto.concepto, gasto.autorizado_por, gasto.valor])
+  }
+  filas.push([])
+
+  filas.push(['RESUMEN'])
+  filas.push(['Total vendido', resumen.totalVendido])
+  filas.push(['Total gastos', resumen.totalGastos])
+  filas.push(['Balance neto', resumen.balanceNeto])
+  filas.push(['Total Efectivo', resumen.porMetodo.Efectivo])
+  filas.push(['Total Nequi', resumen.porMetodo.Nequi])
+  filas.push(['Total Daviplata', resumen.porMetodo.Daviplata])
+  filas.push(['Total Bancolombia', resumen.porMetodo.Bancolombia])
+
+  const bom = '\uFEFF'
+  return bom + filas.map((fila) => fila.map(csvCell).join(';')).join('\r\n')
 }
 
 function downloadCsv(data: InformeData, desde: string, hasta: string) {
-  const header = ['numero_venta', 'fecha', 'vendedora', 'total', 'envases_devueltos', 'descuento_envases']
-  const rows = data.ventas.map((venta) => [
-    venta.numero_venta,
-    new Date(venta.created_at).toISOString(),
-    data.nombres[venta.vendedora_id] ?? '',
-    venta.total,
-    venta.cantidad_envases,
-    venta.descuento_envases,
-  ])
-  const csv = [header, ...rows].map((row) => row.map(csvCell).join(';')).join('\n')
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const url = URL.createObjectURL(new Blob([buildCsv(data, desde, hasta)], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = `ventas_${desde}_a_${hasta}.csv`
+  link.download = `informe_ecolimpieza_${desde}_a_${hasta}.csv`
   link.click()
   URL.revokeObjectURL(url)
 }
@@ -100,7 +147,7 @@ export function InformesView() {
         </div>
         {data && (
           <button type="button" className="ghost-btn" onClick={() => downloadCsv(data, desde, hasta)}>
-            <Download size={14} /> Exportar CSV
+            <Download size={14} /> Exportar informe
           </button>
         )}
       </section>
@@ -146,7 +193,7 @@ function ReportBody({ data }: { data: InformeData }) {
             <span>Gastos</span>
           </div>
           <div className="metric-value">{formatCurrency(resumen.totalGastos)}</div>
-          <div className="metric-note">Gastos del periodo</div>
+          <div className="metric-note">Balance neto {formatCurrency(resumen.balanceNeto)}</div>
         </article>
       </section>
 
@@ -156,10 +203,10 @@ function ReportBody({ data }: { data: InformeData }) {
             <h2 id="metodos-title">Por método de pago</h2>
           </div>
           <ul className="activity-list">
-            {Object.entries(resumen.porMetodo).map(([metodo, monto]) => (
+            {METODOS_REPORTE.map((metodo) => (
               <li key={metodo} className="activity-item">
                 <b>{metodo}</b>
-                <strong>{formatCurrency(monto)}</strong>
+                <strong>{formatCurrency(resumen.porMetodo[metodo])}</strong>
               </li>
             ))}
           </ul>
@@ -196,7 +243,7 @@ function ReportBody({ data }: { data: InformeData }) {
               <li key={producto.nombre} className="activity-item">
                 <div>
                   <b>{producto.nombre}</b>
-                  <small>{formatQuantity(producto.cantidad)} unidades de base vendidas</small>
+                  <small>{formatQuantity(producto.cantidad)} unidades vendidas</small>
                 </div>
                 <strong>{formatCurrency(producto.subtotal)}</strong>
               </li>

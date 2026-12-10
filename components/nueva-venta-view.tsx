@@ -2,25 +2,28 @@
 
 import { useState, type FormEvent } from 'react'
 import useSWR from 'swr'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2, X } from 'lucide-react'
 import { VentaComprobanteById } from '@/components/venta-comprobante'
 import { CONFIG_KEY, fetchConfiguracion } from '@/lib/ecolimpieza/admin-data'
 import { METODOS_DIGITALES, isCajaOperational, type MetodoPago } from '@/lib/ecolimpieza/caja'
 import { CAJA_KEY, INVENTORY_KEY, fetchCajaData, fetchInventoryData } from '@/lib/ecolimpieza/data'
-import { registerSale } from '@/lib/ecolimpieza/mutations'
+import { registerSale, type SaleItem } from '@/lib/ecolimpieza/mutations'
 import type { Presentacion, Producto, Profile } from '@/lib/ecolimpieza/types'
-import { formatCurrency } from '@/lib/ecolimpieza/units'
+import { baseLabel, formatCurrency, formatQuantity, toUnidad } from '@/lib/ecolimpieza/units'
 
 const METODOS: MetodoPago[] = ['Efectivo', ...METODOS_DIGITALES]
+const OTRA_MEDIDA = 'otra'
 
 type CartItem = {
   key: string
   productoId: string
-  presentacionId: string
+  presentacionId: string | null
   nombre: string
   presentacion: string
   cantidad: number
   precio: number
+  equivalenciaCustom?: number
+  descripcionCustom?: string
 }
 
 type PagoDraft = { key: string; metodo: MetodoPago; monto: string }
@@ -33,6 +36,10 @@ function sum(values: number[]): number {
   return values.reduce((total, value) => total + value, 0)
 }
 
+function initialOf(nombre: string): string {
+  return nombre.trim().charAt(0).toUpperCase() || '?'
+}
+
 export function NuevaVentaView({ profile }: { profile: Profile }) {
   const isJefa = profile.rol === 'jefa'
   const { data: inventario, error: inventarioError } = useSWR(INVENTORY_KEY, fetchInventoryData)
@@ -40,6 +47,7 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
   const { data: configuracion } = useSWR(CONFIG_KEY, fetchConfiguracion)
 
   const [query, setQuery] = useState('')
+  const [productoSeleccionado, setProductoSeleccionado] = useState<Producto | null>(null)
   const [cart, setCart] = useState<CartItem[]>([])
   const [envases, setEnvases] = useState('0')
   const [pagos, setPagos] = useState<PagoDraft[]>([newPago()])
@@ -67,24 +75,15 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
     (producto) => producto.activo && producto.nombre.toLowerCase().includes(query.trim().toLowerCase()),
   )
 
-  function addToCart(producto: Producto, presentacion: Presentacion, cantidad: number) {
+  function addToCart(item: Omit<CartItem, 'key'>) {
     setCart((current) => {
-      const existing = current.find((item) => item.presentacionId === presentacion.id)
+      const existing = item.presentacionId
+        ? current.find((line) => line.presentacionId === item.presentacionId)
+        : undefined
       if (existing) {
-        return current.map((item) => (item.key === existing.key ? { ...item, cantidad: item.cantidad + cantidad } : item))
+        return current.map((line) => (line.key === existing.key ? { ...line, cantidad: line.cantidad + item.cantidad } : line))
       }
-      return [
-        ...current,
-        {
-          key: crypto.randomUUID(),
-          productoId: producto.id,
-          presentacionId: presentacion.id,
-          nombre: producto.nombre,
-          presentacion: presentacion.nombre,
-          cantidad,
-          precio: presentacion.precio_venta,
-        },
-      ]
+      return [...current, { ...item, key: crypto.randomUUID() }]
     })
   }
 
@@ -101,23 +100,29 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
     if (!cajaActual || !puedeRegistrar) return
     setError('')
     setSaving(true)
-    const pagosValidos = pagos.filter((pago) => Number(pago.monto) > 0).map((pago) => ({ metodo: pago.metodo, monto: Number(pago.monto) }))
+    const pagosValidos = pagos
+      .filter((pago) => Number(pago.monto) > 0)
+      .map((pago) => ({ metodo: pago.metodo, monto: Number(pago.monto) }))
+    const items: SaleItem[] = cart.map((item) => ({
+      producto_id: item.productoId,
+      presentacion_id: item.presentacionId,
+      cantidad: item.cantidad,
+      precio_unitario: item.precio,
+      ...(item.presentacionId
+        ? {}
+        : { equivalencia_custom: item.equivalenciaCustom, descripcion_custom: item.descripcionCustom }),
+    }))
     try {
       const ventaId = await registerSale({
         cajaId: cajaActual.id,
         cantidadEnvases: envasesNumero,
-        items: cart.map((item) => ({
-          producto_id: item.productoId,
-          presentacion_id: item.presentacionId,
-          cantidad: item.cantidad,
-          precio_unitario: item.precio,
-        })),
+        items,
         pagos: pagosValidos,
       })
-      setReceiptId(ventaId)
       setCart([])
       setEnvases('0')
       setPagos([newPago()])
+      setReceiptId(ventaId)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'No se pudo registrar la venta. Intenta de nuevo.')
     } finally {
@@ -126,7 +131,7 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="sale-layout">
+    <div className="sale-layout">
       <section className="panel" aria-labelledby="catalogo-venta-title">
         <div className="panel-title">
           <h2 id="catalogo-venta-title">Productos</h2>
@@ -145,19 +150,26 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
           </p>
         )}
         {!inventario && !inventarioError && <p className="muted-note">Cargando productos…</p>}
-        <div className="product-list" style={{ marginTop: 14 }}>
+        <ul className="kyte-grid" aria-label="Productos">
           {productosVisibles.map((producto) => (
-            <ProductPicker
-              key={producto.id}
-              producto={producto}
-              presentaciones={(inventario?.presentaciones ?? []).filter((presentacion) => presentacion.producto_id === producto.id && presentacion.activo)}
-              onAdd={addToCart}
-            />
+            <li key={producto.id}>
+              <button type="button" className="kyte-tile" onClick={() => setProductoSeleccionado(producto)}>
+                <span className="kyte-thumb">
+                  {producto.imagen_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={producto.imagen_url} alt="" loading="lazy" />
+                  ) : (
+                    <span aria-hidden="true">{initialOf(producto.nombre)}</span>
+                  )}
+                </span>
+                <span className="kyte-name">{producto.nombre}</span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       </section>
 
-      <section className="panel" aria-labelledby="carrito-title">
+      <form onSubmit={handleSubmit} className="panel" aria-labelledby="carrito-title">
         <div className="panel-title">
           <h2 id="carrito-title">Carrito</h2>
         </div>
@@ -167,7 +179,7 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
           </p>
         )}
         {cart.length === 0 ? (
-          <p className="muted-note">Agrega productos desde el catálogo.</p>
+          <p className="muted-note">Toca un producto para agregarlo.</p>
         ) : (
           <ul className="activity-list">
             {cart.map((item) => (
@@ -203,7 +215,12 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
                   ) : (
                     <strong>{formatCurrency(item.precio)}</strong>
                   )}
-                  <button type="button" className="ghost-btn" aria-label={`Quitar ${item.nombre}`} onClick={() => setCart((current) => current.filter((line) => line.key !== item.key))}>
+                  <button
+                    type="button"
+                    className="ghost-btn"
+                    aria-label={`Quitar ${item.nombre}`}
+                    onClick={() => setCart((current) => current.filter((line) => line.key !== item.key))}
+                  >
                     <Trash2 size={14} />
                   </button>
                 </div>
@@ -278,49 +295,156 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
             {error}
           </p>
         )}
-      </section>
-    </form>
+      </form>
+
+      {productoSeleccionado && (
+        <ProductoSheet
+          producto={productoSeleccionado}
+          presentaciones={(inventario?.presentaciones ?? []).filter(
+            (presentacion: Presentacion) => presentacion.producto_id === productoSeleccionado.id && presentacion.activo,
+          )}
+          isJefa={isJefa}
+          onAdd={(item) => {
+            addToCart(item)
+            setProductoSeleccionado(null)
+          }}
+          onClose={() => setProductoSeleccionado(null)}
+        />
+      )}
+    </div>
   )
 }
 
-function ProductPicker({ producto, presentaciones, onAdd }: { producto: Producto; presentaciones: Presentacion[]; onAdd: (producto: Producto, presentacion: Presentacion, cantidad: number) => void }) {
-  const [presentacionId, setPresentacionId] = useState(presentaciones[0]?.id ?? '')
+function ProductoSheet({
+  producto,
+  presentaciones,
+  isJefa,
+  onAdd,
+  onClose,
+}: {
+  producto: Producto
+  presentaciones: Presentacion[]
+  isJefa: boolean
+  onAdd: (item: Omit<CartItem, 'key'>) => void
+  onClose: () => void
+}) {
+  const unidad = toUnidad(producto.unidad_base)
+  const [seleccion, setSeleccion] = useState(presentaciones[0]?.id ?? (isJefa ? OTRA_MEDIDA : ''))
   const [cantidad, setCantidad] = useState('1')
-  const presentacion = presentaciones.find((item) => item.id === presentacionId) ?? presentaciones[0]
-  const cantidadNumero = Number(cantidad)
-  const valida = Number.isFinite(cantidadNumero) && cantidadNumero > 0
+  const [descripcion, setDescripcion] = useState('')
+  const [equivalencia, setEquivalencia] = useState('')
+  const [precioCustom, setPrecioCustom] = useState('')
+  const [error, setError] = useState('')
 
-  if (!presentacion) {
-    return (
-      <article className="product-row">
-        <h3>{producto.nombre}</h3>
-        <p className="muted-note">Sin presentaciones activas.</p>
-      </article>
-    )
+  const cantidadNumero = Number(cantidad)
+  const cantidadValida = Number.isInteger(cantidadNumero) && cantidadNumero > 0
+  const esOtraMedida = seleccion === OTRA_MEDIDA
+
+  function handleAdd(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    if (!cantidadValida) return setError('La cantidad debe ser un número entero mayor que cero.')
+
+    if (esOtraMedida) {
+      const equivalenciaNumero = Number(equivalencia)
+      const precio = Number(precioCustom)
+      if (!Number.isFinite(equivalenciaNumero) || equivalenciaNumero <= 0) {
+        return setError(`Indica cuánto descuenta del inventario (${baseLabel(unidad)}).`)
+      }
+      if (precioCustom.trim() === '' || !Number.isFinite(precio) || precio < 0) return setError('Indica un precio válido.')
+      const etiqueta = descripcion.trim() || `A granel (${formatQuantity(equivalenciaNumero)} ${baseLabel(unidad)})`
+      return onAdd({
+        productoId: producto.id,
+        presentacionId: null,
+        nombre: producto.nombre,
+        presentacion: etiqueta,
+        cantidad: cantidadNumero,
+        precio,
+        equivalenciaCustom: equivalenciaNumero,
+        descripcionCustom: etiqueta,
+      })
+    }
+
+    const presentacion = presentaciones.find((item) => item.id === seleccion)
+    if (!presentacion) return setError('Elige una presentación.')
+    onAdd({
+      productoId: producto.id,
+      presentacionId: presentacion.id,
+      nombre: producto.nombre,
+      presentacion: presentacion.nombre,
+      cantidad: cantidadNumero,
+      precio: presentacion.precio_venta,
+    })
   }
 
   return (
-    <article className="product-row">
-      <h3>{producto.nombre}</h3>
-      <div className="cart-controls" style={{ marginTop: 10 }}>
-        <label className="form-field">
-          Presentación
-          <select className="eco-select" value={presentacion.id} onChange={(event) => setPresentacionId(event.target.value)}>
-            {presentaciones.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.nombre} · {formatCurrency(item.precio_venta)}
-              </option>
+    <div className="sheet-layer">
+      <button type="button" className="sheet-backdrop" aria-label="Cerrar selector" onClick={onClose} />
+      <section className="sheet" role="dialog" aria-modal="true" aria-labelledby="selector-title">
+        <div className="sheet-head">
+          <h2 id="selector-title">{producto.nombre}</h2>
+          <button type="button" className="icon-btn" aria-label="Cerrar selector" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+        <form className="profile-form" onSubmit={handleAdd}>
+          <fieldset className="sheet-options">
+            <legend>Presentación</legend>
+            {presentaciones.map((presentacion) => (
+              <label key={presentacion.id} className="sheet-option">
+                <input
+                  type="radio"
+                  name="presentacion"
+                  value={presentacion.id}
+                  checked={seleccion === presentacion.id}
+                  onChange={() => setSeleccion(presentacion.id)}
+                />
+                <span>{presentacion.nombre}</span>
+                <strong>{formatCurrency(presentacion.precio_venta)}</strong>
+              </label>
             ))}
-          </select>
-        </label>
-        <label className="form-field">
-          Cantidad
-          <input type="number" min="1" step="1" className="eco-input price-input" value={cantidad} onChange={(event) => setCantidad(event.target.value)} />
-        </label>
-        <button type="button" className="ghost-btn" disabled={!valida} onClick={() => onAdd(producto, presentacion, cantidadNumero)}>
-          Agregar
-        </button>
-      </div>
-    </article>
+            {isJefa && (
+              <label className="sheet-option">
+                <input type="radio" name="presentacion" value={OTRA_MEDIDA} checked={esOtraMedida} onChange={() => setSeleccion(OTRA_MEDIDA)} />
+                <span>Otra medida / a granel</span>
+              </label>
+            )}
+          </fieldset>
+
+          {esOtraMedida && (
+            <div className="form-grid">
+              <label className="form-field">
+                Descripción (ej. 100 ml a granel)
+                <input className="eco-input" value={descripcion} onChange={(event) => setDescripcion(event.target.value)} />
+              </label>
+              <label className="form-field">
+                Cuánto descuenta del inventario ({baseLabel(unidad)})
+                <input type="number" min="0" step="any" className="eco-input" value={equivalencia} onChange={(event) => setEquivalencia(event.target.value)} />
+              </label>
+              <label className="form-field">
+                Precio de venta
+                <input type="number" min="0" step="1" className="eco-input" value={precioCustom} onChange={(event) => setPrecioCustom(event.target.value)} />
+              </label>
+            </div>
+          )}
+
+          <label className="form-field">
+            Cantidad a vender
+            <input type="number" min="1" step="1" className="eco-input price-input" value={cantidad} onChange={(event) => setCantidad(event.target.value)} />
+          </label>
+
+          <div className="form-actions">
+            <button type="submit" className="primary-btn" disabled={!cantidadValida}>
+              Agregar al carrito
+            </button>
+          </div>
+          {error && (
+            <p role="alert" className="form-error">
+              {error}
+            </p>
+          )}
+        </form>
+      </section>
+    </div>
   )
 }

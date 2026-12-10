@@ -7,7 +7,17 @@ import { removeProduct } from '@/lib/ecolimpieza/mutations'
 import type { Presentacion, Producto } from '@/lib/ecolimpieza/types'
 import { formatStock, stockStatus, stockStatusLabel, toUnidad } from '@/lib/ecolimpieza/units'
 
-export function ProductRow({ producto, presentaciones, isJefa }: { producto: Producto; presentaciones: Presentacion[]; isJefa: boolean }) {
+export function ProductRow({
+  producto,
+  presentaciones,
+  isJefa,
+  profileId,
+}: {
+  producto: Producto
+  presentaciones: Presentacion[]
+  isJefa: boolean
+  profileId: string
+}) {
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -19,7 +29,9 @@ export function ProductRow({ producto, presentaciones, isJefa }: { producto: Pro
   const presentacionesActivas = presentaciones.filter((presentacion) => presentacion.activo)
 
   if (editing) {
-    return <ProductEditor producto={producto} presentaciones={presentaciones} onDone={() => setEditing(false)} />
+    return (
+      <ProductEditor producto={producto} presentaciones={presentaciones} profileId={profileId} onDone={() => setEditing(false)} />
+    )
   }
 
   async function handleDelete() {

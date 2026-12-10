@@ -1,24 +1,19 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import useSWR from 'swr'
+import { callAdminApi } from '@/lib/ecolimpieza/admin-api'
 import { USUARIOS_KEY, fetchUsuarios, type UsuarioPerfil } from '@/lib/ecolimpieza/admin-data'
-import { updateUsuario } from '@/lib/ecolimpieza/mutations'
 import type { Profile, Rol } from '@/lib/ecolimpieza/types'
 
+const MIN_PASSWORD_LENGTH = 8
+
 export function UsuariosView({ profile }: { profile: Profile }) {
-  const { data, error } = useSWR(USUARIOS_KEY, fetchUsuarios)
+  const { data, error, mutate } = useSWR(USUARIOS_KEY, fetchUsuarios)
 
   return (
     <>
-      <section className="panel" aria-labelledby="alta-usuarios-title">
-        <div className="panel-title">
-          <h2 id="alta-usuarios-title">Dar de alta una nueva empleada</h2>
-        </div>
-        <p className="muted-note">
-          Crea su cuenta con correo y contraseña desde Supabase Auth. Su perfil se crea automáticamente y aparecerá en esta lista para asignarle su rol.
-        </p>
-      </section>
+      <CrearVendedoraForm onCreated={() => mutate()} />
 
       <section className="panel" aria-labelledby="usuarios-title" style={{ marginTop: 20 }}>
         <div className="panel-title">
@@ -34,7 +29,7 @@ export function UsuariosView({ profile }: { profile: Profile }) {
         {data && (
           <ul className="product-list">
             {data.map((usuario) => (
-              <UsuarioRow key={usuario.id} usuario={usuario} esPropio={usuario.id === profile.id} />
+              <UsuarioRow key={usuario.id} usuario={usuario} esPropio={usuario.id === profile.id} onChanged={() => mutate()} />
             ))}
           </ul>
         )}
@@ -43,7 +38,81 @@ export function UsuariosView({ profile }: { profile: Profile }) {
   )
 }
 
-function UsuarioRow({ usuario, esPropio }: { usuario: UsuarioPerfil; esPropio: boolean }) {
+function CrearVendedoraForm({ onCreated }: { onCreated: () => void }) {
+  const [nombre, setNombre] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setMessage('')
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setError(`La contraseña inicial debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`)
+      return
+    }
+    setSaving(true)
+    try {
+      await callAdminApi({ action: 'create', nombre, email, password })
+      setMessage('Vendedora creada. Compártele su correo y contraseña inicial de forma segura.')
+      setNombre('')
+      setEmail('')
+      setPassword('')
+      onCreated()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo crear la vendedora.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="panel form-panel" aria-labelledby="nueva-vendedora-title">
+      <form onSubmit={handleSubmit}>
+        <div className="panel-title">
+          <h2 id="nueva-vendedora-title">Nueva vendedora</h2>
+        </div>
+        <div className="form-grid">
+          <label className="form-field">
+            Nombre completo
+            <input className="eco-input" value={nombre} onChange={(event) => setNombre(event.target.value)} required />
+          </label>
+          <label className="form-field">
+            Correo
+            <input type="email" className="eco-input" value={email} onChange={(event) => setEmail(event.target.value)} required />
+          </label>
+          <label className="form-field">
+            Contraseña inicial
+            <input
+              type="password"
+              className="eco-input"
+              autoComplete="new-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
+          </label>
+        </div>
+        <div className="form-actions">
+          <button type="submit" className="primary-btn" disabled={saving}>
+            {saving ? 'Creando…' : 'Crear vendedora'}
+          </button>
+        </div>
+        {message && <p className="muted-note">{message}</p>}
+        {error && (
+          <p role="alert" className="form-error">
+            {error}
+          </p>
+        )}
+      </form>
+    </section>
+  )
+}
+
+function UsuarioRow({ usuario, esPropio, onChanged }: { usuario: UsuarioPerfil; esPropio: boolean; onChanged: () => void }) {
   const [nombre, setNombre] = useState(usuario.nombre_completo)
   const [rol, setRol] = useState<Rol>(usuario.rol)
   const [activo, setActivo] = useState(usuario.activo)
@@ -60,8 +129,9 @@ function UsuarioRow({ usuario, esPropio }: { usuario: UsuarioPerfil; esPropio: b
     }
     setSaving(true)
     try {
-      await updateUsuario({ targetId: usuario.id, nombre: nombre.trim(), rol, activo })
+      await callAdminApi({ action: 'profile', targetId: usuario.id, nombre: nombre.trim(), rol, activo })
       setMessage('Cambios guardados.')
+      onChanged()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'No se pudo guardar el usuario.')
     } finally {
@@ -88,10 +158,86 @@ function UsuarioRow({ usuario, esPropio }: { usuario: UsuarioPerfil; esPropio: b
           <input type="checkbox" checked={activo} disabled={esPropio} onChange={(event) => setActivo(event.target.checked)} />
         </label>
       </div>
-      {esPropio && <p className="muted-note">Tu propia cuenta de jefa no puede cambiar de rol ni desactivarse.</p>}
+      {esPropio && <p className="muted-note">Tu cuenta de jefa no puede cambiar de rol ni desactivarse. Cambia tus datos en Mi perfil.</p>}
       <div className="form-actions">
         <button type="button" className="primary-btn" disabled={saving} onClick={handleSave}>
           {saving ? 'Guardando…' : 'Guardar'}
+        </button>
+      </div>
+      {!esPropio && <CredentialsForm usuario={usuario} onChanged={onChanged} />}
+      {message && <p className="muted-note">{message}</p>}
+      {error && (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      )}
+    </li>
+  )
+}
+
+function CredentialsForm({ usuario, onChanged }: { usuario: UsuarioPerfil; onChanged: () => void }) {
+  const [abierto, setAbierto] = useState(false)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    setMessage('')
+    if (!email.trim() && !password) {
+      setError('Escribe un correo nuevo o una contraseña nueva.')
+      return
+    }
+    setSaving(true)
+    try {
+      await callAdminApi({
+        action: 'credentials',
+        targetId: usuario.id,
+        ...(email.trim() ? { email: email.trim() } : {}),
+        ...(password ? { password } : {}),
+      })
+      setMessage('Acceso actualizado.')
+      setEmail('')
+      setPassword('')
+      onChanged()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No se pudo actualizar el acceso.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!abierto) {
+    return (
+      <div className="form-actions">
+        <button type="button" className="ghost-btn" onClick={() => setAbierto(true)}>
+          Cambiar correo o contraseña
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <form className="profile-form" onSubmit={handleSubmit}>
+      <div className="form-grid">
+        <label className="form-field">
+          Nuevo correo (opcional)
+          <input type="email" className="eco-input" value={email} onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <label className="form-field">
+          Nueva contraseña (opcional)
+          <input type="password" className="eco-input" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+        </label>
+      </div>
+      <div className="form-actions">
+        <button type="button" className="ghost-btn" onClick={() => setAbierto(false)}>
+          Cerrar
+        </button>
+        <button type="submit" className="primary-btn" disabled={saving}>
+          {saving ? 'Actualizando…' : 'Actualizar acceso'}
         </button>
       </div>
       {message && <p className="muted-note">{message}</p>}
@@ -100,6 +246,6 @@ function UsuarioRow({ usuario, esPropio }: { usuario: UsuarioPerfil; esPropio: b
           {error}
         </p>
       )}
-    </li>
+    </form>
   )
 }

@@ -1,101 +1,96 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
-import { Trash2 } from 'lucide-react'
-import { createProduct, type NewPresentation, type NewProduct } from '@/lib/ecolimpieza/mutations'
+import { Plus, Trash2 } from 'lucide-react'
+import { PresentacionFields, type PresentacionCampos } from '@/components/presentacion-fields'
+import { createProduct, type NewPresentation } from '@/lib/ecolimpieza/mutations'
+import { TAMANOS_POR_UNIDAD, OTRA_PRESENTACION } from '@/lib/ecolimpieza/presentaciones'
 import type { UnidadBase } from '@/lib/ecolimpieza/types'
-import { baseLabel, equivalenceShortcutsFor } from '@/lib/ecolimpieza/units'
+import { baseLabel, unitOptionsFor } from '@/lib/ecolimpieza/units'
+import { imagenUrlNormalizada, numeroDeCampo, validarPresentaciones, validarProducto, type ProductoCampos } from '@/lib/ecolimpieza/producto-validacion'
 
-type DraftPresentation = { key: string; nombre: string; equivalencia: string; precio: string; costo: string }
+type DraftPresentacion = PresentacionCampos & { key: string }
 
-const UNIDAD_CHOICES: { value: UnidadBase; label: string }[] = [
+const UNIT_CHOICES: { value: UnidadBase; label: string }[] = [
   { value: 'ml', label: 'Líquido (ml)' },
   { value: 'g', label: 'Sólido (g)' },
   { value: 'unidad', label: 'Por unidad' },
 ]
 
-function newDraft(): DraftPresentation {
-  return { key: crypto.randomUUID(), nombre: '', equivalencia: '', precio: '', costo: '' }
-}
-
-function toNumber(value: string): number {
-  return value.trim() === '' ? Number.NaN : Number(value)
-}
-
-function buildPresentations(drafts: DraftPresentation[]): NewPresentation[] | string {
-  const presentations: NewPresentation[] = []
-  for (const draft of drafts) {
-    const equivalencia = toNumber(draft.equivalencia)
-    const precio = toNumber(draft.precio)
-    const costo = draft.costo.trim() === '' ? null : toNumber(draft.costo)
-    if (draft.nombre.trim().length < 2) return 'Cada presentación necesita un nombre.'
-    if (!Number.isFinite(equivalencia) || equivalencia <= 0) return 'La equivalencia de cada presentación debe ser mayor que cero.'
-    if (!Number.isFinite(precio) || precio < 0) return 'El precio de venta debe ser un número válido.'
-    if (costo !== null && (!Number.isFinite(costo) || costo < 0)) return 'El costo opcional debe ser un número válido.'
-    presentations.push({ nombre: draft.nombre.trim(), equivalencia_base: equivalencia, precio_venta: precio, costo_opcional: costo })
+function primeraPresentacion(unidad: UnidadBase, precio = '', costo = '', key = crypto.randomUUID()): DraftPresentacion {
+  const primera = TAMANOS_POR_UNIDAD[unidad][0]
+  return {
+    key,
+    tamano: primera?.value ?? OTRA_PRESENTACION,
+    nombre: primera?.nombre ?? '',
+    equivalencia: primera ? String(primera.equivalencia) : '',
+    precio,
+    costo,
   }
-  return presentations
 }
 
-export function NewProductForm({ onDone }: { onDone: () => void }) {
+export function NewProductForm({ onDone, profileId }: { onDone: () => void; profileId: string }) {
   const [nombre, setNombre] = useState('')
   const [categoria, setCategoria] = useState('')
   const [unidadBase, setUnidadBase] = useState<UnidadBase>('ml')
   const [esGranel, setEsGranel] = useState(false)
   const [stockMinimo, setStockMinimo] = useState('0')
-  const [presentaciones, setPresentaciones] = useState<DraftPresentation[]>([newDraft()])
+  const [imagenUrl, setImagenUrl] = useState('')
+  const [stockCantidad, setStockCantidad] = useState('0')
+  const [stockFactor, setStockFactor] = useState(String(unitOptionsFor('ml').at(-1)?.factor ?? 1))
+  const [presentaciones, setPresentaciones] = useState<DraftPresentacion[]>(() => [primeraPresentacion('ml')])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
-  function updateDraft(key: string, patch: Partial<DraftPresentation>) {
-    setPresentaciones((drafts) => drafts.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)))
-  }
+  const stockOpciones = unitOptionsFor(unidadBase)
 
   function changeUnidad(value: UnidadBase) {
     setUnidadBase(value)
-    if (value === 'unidad') {
-      setPresentaciones((drafts) => drafts.map((draft, index) => (index === 0 ? { ...draft, nombre: 'Unidad', equivalencia: '1' } : draft)))
-    }
+    setStockFactor(String(unitOptionsFor(value).at(-1)?.factor ?? 1))
+    setPresentaciones((drafts) =>
+      drafts.map((draft, index) => (index === 0 ? primeraPresentacion(value, draft.precio, draft.costo, draft.key) : draft)),
+    )
   }
 
-  function removeDraft(key: string) {
+  function updatePresentacion(key: string, patch: Partial<PresentacionCampos>) {
+    setPresentaciones((drafts) => drafts.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)))
+  }
+
+  function addPresentacion() {
+    setPresentaciones((drafts) => [...drafts, primeraPresentacion(unidadBase)])
+  }
+
+  function removePresentacion(key: string) {
     setPresentaciones((drafts) => drafts.filter((draft) => draft.key !== key))
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
-    const trimmedName = nombre.trim()
-    const minimo = toNumber(stockMinimo)
-    if (trimmedName.length < 2 || trimmedName.length > 100) {
-      setError('El nombre del producto debe tener entre 2 y 100 caracteres.')
-      return
-    }
-    if (!Number.isFinite(minimo) || minimo < 0) {
-      setError('El stock mínimo debe ser un número mayor o igual a cero.')
-      return
-    }
-    const built = buildPresentations(presentaciones)
-    if (typeof built === 'string') {
-      setError(built)
-      return
-    }
-    if (built.length === 0) {
-      setError('Agrega al menos una presentación.')
-      return
-    }
 
-    const product: NewProduct = {
-      nombre: trimmedName,
-      categoria: categoria.trim() || null,
-      es_granel: esGranel,
-      unidad_base: unidadBase,
-      stock_minimo: minimo,
-      presentaciones: built,
-    }
+    const campos: ProductoCampos = { nombre, minimo: stockMinimo, imagenUrl }
+    const mensajeCampos = validarProducto(campos)
+    if (mensajeCampos) return setError(mensajeCampos)
+
+    const stockInicial = numeroDeCampo(stockCantidad) * Number(stockFactor)
+    if (!Number.isFinite(stockInicial) || stockInicial < 0) return setError('El stock inicial debe ser 0 o más.')
+
+    const validacion = validarPresentaciones(presentaciones)
+    if (typeof validacion === 'string') return setError(validacion)
+
     setSaving(true)
     try {
-      await createProduct(product)
+      await createProduct({
+        nombre: nombre.trim(),
+        categoria: categoria.trim() || null,
+        imagen_url: imagenUrlNormalizada(imagenUrl),
+        es_granel: esGranel,
+        unidad_base: unidadBase,
+        stock_minimo: numeroDeCampo(stockMinimo),
+        stock_inicial: stockInicial,
+        presentaciones: validacion as NewPresentation[],
+        profileId,
+      })
       onDone()
     } catch {
       setError('No se pudo guardar el producto. Revisa los datos e intenta de nuevo.')
@@ -122,7 +117,7 @@ export function NewProductForm({ onDone }: { onDone: () => void }) {
           <label className="form-field">
             Unidad base
             <select className="eco-select" value={unidadBase} onChange={(event) => changeUnidad(event.target.value as UnidadBase)}>
-              {UNIDAD_CHOICES.map((choice) => (
+              {UNIT_CHOICES.map((choice) => (
                 <option key={choice.value} value={choice.value}>
                   {choice.label}
                 </option>
@@ -134,6 +129,24 @@ export function NewProductForm({ onDone }: { onDone: () => void }) {
             <input type="number" min="0" step="any" className="eco-input" value={stockMinimo} onChange={(event) => setStockMinimo(event.target.value)} />
           </label>
           <label className="form-field">
+            Stock actual (cantidad)
+            <input type="number" min="0" step="any" className="eco-input" value={stockCantidad} onChange={(event) => setStockCantidad(event.target.value)} />
+          </label>
+          <label className="form-field">
+            Unidad del stock actual
+            <select className="eco-select" value={stockFactor} onChange={(event) => setStockFactor(event.target.value)}>
+              {stockOpciones.map((opcion) => (
+                <option key={opcion.label} value={String(opcion.factor)}>
+                  {opcion.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="form-field">
+            Foto del producto (URL, opcional)
+            <input type="url" className="eco-input" placeholder="https://..." value={imagenUrl} onChange={(event) => setImagenUrl(event.target.value)} />
+          </label>
+          <label className="form-field">
             <span>¿Es a granel?</span>
             <input type="checkbox" checked={esGranel} onChange={(event) => setEsGranel(event.target.checked)} />
           </label>
@@ -142,38 +155,9 @@ export function NewProductForm({ onDone }: { onDone: () => void }) {
         {presentaciones.map((draft, index) => (
           <fieldset key={draft.key} className="presentation-block">
             <legend>Presentación {index + 1}</legend>
-            <div className="shortcut-row" role="group" aria-label="Equivalencias rápidas">
-              {equivalenceShortcutsFor(unidadBase).map((shortcut) => (
-                <button
-                  key={shortcut.label}
-                  type="button"
-                  className="chip-btn"
-                  onClick={() => updateDraft(draft.key, { nombre: shortcut.label, equivalencia: String(shortcut.value) })}
-                >
-                  {shortcut.label}
-                </button>
-              ))}
-            </div>
-            <div className="form-grid">
-              <label className="form-field">
-                Tamaño / Presentación (ej. 500 ml, 1 Litro, 1 Libra)
-                <input className="eco-input" value={draft.nombre} onChange={(event) => updateDraft(draft.key, { nombre: event.target.value })} />
-              </label>
-              <label className="form-field">
-                Cantidad que descuenta del inventario ({baseLabel(unidadBase)})
-                <input type="number" min="0" step="any" className="eco-input" value={draft.equivalencia} onChange={(event) => updateDraft(draft.key, { equivalencia: event.target.value })} />
-              </label>
-              <label className="form-field">
-                Precio de venta
-                <input type="number" min="0" step="1" className="eco-input" value={draft.precio} onChange={(event) => updateDraft(draft.key, { precio: event.target.value })} />
-              </label>
-              <label className="form-field">
-                Costo (opcional)
-                <input type="number" min="0" step="1" className="eco-input" value={draft.costo} onChange={(event) => updateDraft(draft.key, { costo: event.target.value })} />
-              </label>
-            </div>
+            <PresentacionFields unidad={unidadBase} value={draft} onChange={(patch) => updatePresentacion(draft.key, patch)} />
             {presentaciones.length > 1 && (
-              <button type="button" className="ghost-btn" onClick={() => removeDraft(draft.key)}>
+              <button type="button" className="ghost-btn" onClick={() => removePresentacion(draft.key)}>
                 <Trash2 size={14} /> Quitar presentación
               </button>
             )}
@@ -181,8 +165,8 @@ export function NewProductForm({ onDone }: { onDone: () => void }) {
         ))}
 
         <div className="form-actions">
-          <button type="button" className="ghost-btn" onClick={() => setPresentaciones((drafts) => [...drafts, newDraft()])}>
-            Agregar presentación
+          <button type="button" className="ghost-btn" onClick={addPresentacion}>
+            <Plus size={14} /> Agregar presentación
           </button>
           <button type="submit" className="primary-btn" disabled={saving}>
             {saving ? 'Guardando…' : 'Guardar producto'}

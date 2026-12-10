@@ -28,12 +28,13 @@ export type InformeVenta = {
 
 export type InformePago = { venta_id: string; metodo: string; monto: number }
 export type InformeDetalle = { venta_id: string; producto_id: string; cantidad: number; subtotal: number }
+export type InformeGasto = { concepto: string; valor: number; autorizado_por: string; created_at: string }
 
 export type InformeData = {
   ventas: InformeVenta[]
   pagos: InformePago[]
   detalles: InformeDetalle[]
-  gastos: number[]
+  gastos: InformeGasto[]
   nombres: Record<string, string>
   productos: Record<string, string>
 }
@@ -75,7 +76,12 @@ export async function fetchInforme(desde: string, hasta: string): Promise<Inform
       .gte('created_at', inicio)
       .lt('created_at', fin)
       .order('created_at', { ascending: true }),
-    supabase.from('gastos').select('valor').gte('created_at', inicio).lt('created_at', fin),
+    supabase
+      .from('gastos')
+      .select('concepto,valor,autorizado_por,created_at')
+      .gte('created_at', inicio)
+      .lt('created_at', fin)
+      .order('created_at', { ascending: true }),
     supabase.from('productos').select('id,nombre'),
   ])
 
@@ -108,7 +114,7 @@ export async function fetchInforme(desde: string, hasta: string): Promise<Inform
     ventas,
     pagos,
     detalles,
-    gastos: rowsOf<{ valor: number }>(gastosRes).map((gasto) => gasto.valor),
+    gastos: rowsOf<InformeGasto>(gastosRes),
     nombres,
     productos,
   }

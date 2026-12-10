@@ -8,26 +8,47 @@ import { NewProductForm } from '@/components/new-product-form'
 import { ProductRow } from '@/components/product-row'
 import { formatActivityDate } from '@/lib/ecolimpieza/dates'
 import { INVENTORY_KEY, fetchInventoryData } from '@/lib/ecolimpieza/data'
+import type { MovimientoInventario, Producto } from '@/lib/ecolimpieza/types'
 import { baseLabel, formatQuantity, toUnidad } from '@/lib/ecolimpieza/units'
 
 type ActivePanel = 'none' | 'new-product' | 'entry'
 
-export function InventoryView({ isJefa }: { isJefa: boolean }) {
+const TIPO_LABEL: Record<string, string> = {
+  inventario_inicial: 'Inventario inicial',
+  entrada: 'Entrada',
+  entrada_compra: 'Compra',
+  venta: 'Venta',
+  ajuste: 'Ajuste',
+}
+
+function formatMovimiento(movimiento: MovimientoInventario, producto: Producto | undefined) {
+  const unidad = toUnidad(producto?.unidad_base ?? 'unidad')
+  const cantidad = movimiento.cantidad_base
+  const signo = cantidad < 0 ? '-' : '+'
+  return {
+    texto: `${signo}${formatQuantity(Math.abs(cantidad))} ${baseLabel(unidad)}`,
+    esSalida: cantidad < 0,
+  }
+}
+
+export function InventoryView({ isJefa, profileId }: { isJefa: boolean; profileId: string }) {
   const { data, error } = useSWR(INVENTORY_KEY, fetchInventoryData)
   const [query, setQuery] = useState('')
   const [activePanel, setActivePanel] = useState<ActivePanel>('none')
 
   const productos = useMemo(() => (data?.productos ?? []).filter((producto) => producto.activo), [data])
-  const productosVisibles = useMemo(() => {
+  const productosFiltrados = useMemo(() => {
     const term = query.trim().toLowerCase()
     return productos.filter((producto) => producto.nombre.toLowerCase().includes(term))
   }, [productos, query])
   const presentacionesPorProducto = useMemo(() => {
-    const groups = new Map<string, NonNullable<typeof data>['presentaciones']>()
+    const map = new Map<string, NonNullable<typeof data>['presentaciones']>()
     for (const presentacion of data?.presentaciones ?? []) {
-      groups.set(presentacion.producto_id, [...(groups.get(presentacion.producto_id) ?? []), presentacion])
+      const list = map.get(presentacion.producto_id) ?? []
+      list.push(presentacion)
+      map.set(presentacion.producto_id, list)
     }
-    return groups
+    return map
   }, [data])
   const productosPorId = useMemo(() => new Map((data?.productos ?? []).map((producto) => [producto.id, producto])), [data])
 
@@ -37,7 +58,7 @@ export function InventoryView({ isJefa }: { isJefa: boolean }) {
 
   return (
     <>
-      <section className="panel inventory-toolbar" aria-label="Buscar y acciones de inventario">
+      <section className="panel inventory-toolbar" aria-label="Acciones de inventario">
         <input
           type="search"
           className="search-input"
@@ -51,31 +72,25 @@ export function InventoryView({ isJefa }: { isJefa: boolean }) {
             <button
               type="button"
               className="primary-btn"
-              aria-expanded={activePanel === 'new-product'}
               onClick={() => togglePanel('new-product')}
+              aria-expanded={activePanel === 'new-product'}
             >
               <Plus size={15} /> Nuevo producto
             </button>
-            <button
-              type="button"
-              className="ghost-btn"
-              aria-expanded={activePanel === 'entry'}
-              onClick={() => togglePanel('entry')}
-            >
+            <button type="button" className="ghost-btn" onClick={() => togglePanel('entry')} aria-expanded={activePanel === 'entry'}>
               <PackagePlus size={15} /> Registrar entrada / Inventario inicial
             </button>
           </div>
         )}
       </section>
 
-      {isJefa && activePanel === 'new-product' && <NewProductForm onDone={() => setActivePanel('none')} />}
-      {isJefa && activePanel === 'entry' && (
-        <EntryForm productos={productos} onDone={() => setActivePanel('none')} />
+      {isJefa && activePanel === 'new-product' && (
+        <NewProductForm profileId={profileId} onDone={() => setActivePanel('none')} />
       )}
-
+      {isJefa && activePanel === 'entry' && <EntryForm productos={productos} onDone={() => setActivePanel('none')} />}
       {error && (
         <p role="alert" className="form-error">
-          No pudimos cargar el inventario. Intenta de nuevo.
+          No pudimos cargar el inventario.
         </p>
       )}
 
@@ -83,45 +98,52 @@ export function InventoryView({ isJefa }: { isJefa: boolean }) {
         <section className="panel" aria-labelledby="existencias-title">
           <div className="panel-title">
             <h2 id="existencias-title">Existencias</h2>
-            <span>{productosVisibles.length} productos</span>
+            <span>{productosFiltrados.length} productos</span>
           </div>
-          {!data && !error && <p className="muted-note">Cargando inventario…</p>}
-          {data && productosVisibles.length === 0 && (
-            <p className="muted-note">{query ? 'Ningún producto coincide con la búsqueda.' : 'Aún no hay productos registrados.'}</p>
+          {!data ? (
+            <p className="muted-note">Cargando…</p>
+          ) : productosFiltrados.length === 0 ? (
+            <div className="empty-state">
+              <h3>Sin productos</h3>
+              <p>Agrega tu primer producto para empezar a controlar el inventario.</p>
+            </div>
+          ) : (
+            <div className="product-list">
+              {productosFiltrados.map((producto) => (
+                <ProductRow
+                  key={producto.id}
+                  producto={producto}
+                  presentaciones={presentacionesPorProducto.get(producto.id) ?? []}
+                  isJefa={isJefa}
+                  profileId={profileId}
+                />
+              ))}
+            </div>
           )}
-          <div className="product-list">
-            {productosVisibles.map((producto) => (
-              <ProductRow
-                key={producto.id}
-                producto={producto}
-                presentaciones={presentacionesPorProducto.get(producto.id) ?? []}
-                isJefa={isJefa}
-              />
-            ))}
-          </div>
         </section>
 
         <section className="panel" aria-labelledby="movimientos-title">
           <div className="panel-title">
             <h2 id="movimientos-title">Movimientos recientes</h2>
           </div>
-          {data && data.movimientos.length === 0 && <p className="muted-note">Aún no hay movimientos registrados.</p>}
-          {data && data.movimientos.length > 0 && (
+          {!data ? (
+            <p className="muted-note">Cargando…</p>
+          ) : data.movimientos.length === 0 ? (
+            <p className="muted-note">Aún no hay movimientos registrados.</p>
+          ) : (
             <ul className="activity-list">
               {data.movimientos.map((movimiento) => {
                 const producto = productosPorId.get(movimiento.producto_id)
-                const unidad = toUnidad(producto?.unidad_base ?? 'unidad')
+                const { texto, esSalida } = formatMovimiento(movimiento, producto)
                 return (
                   <li key={movimiento.id} className="activity-item">
                     <div>
                       <b>{producto?.nombre ?? 'Producto eliminado'}</b>
                       <small>
-                        {movimiento.tipo === 'entrada' ? 'Entrada' : movimiento.tipo} · {formatActivityDate(movimiento.created_at)}
+                        {TIPO_LABEL[movimiento.tipo] ?? movimiento.tipo} · {formatActivityDate(movimiento.created_at)}
                       </small>
                     </div>
-                    <strong>
-                      +{formatQuantity(movimiento.cantidad_base)} {baseLabel(unidad)}
-                    </strong>
+                    <strong className={esSalida ? 'movement-out' : 'movement-in'}>{texto}</strong>
                   </li>
                 )
               })}
