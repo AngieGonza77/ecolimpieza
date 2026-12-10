@@ -5,7 +5,7 @@ import { registerEntry } from '@/lib/ecolimpieza/mutations'
 import type { Producto } from '@/lib/ecolimpieza/types'
 import { baseLabel, formatQuantity, toUnidad, unitOptionsFor } from '@/lib/ecolimpieza/units'
 
-export function EntryForm({ productos, profileId, onDone }: { productos: Producto[]; profileId: string; onDone: () => void }) {
+export function EntryForm({ productos, onDone }: { productos: Producto[]; onDone: () => void }) {
   const [productoId, setProductoId] = useState(productos[0]?.id ?? '')
   const [factor, setFactor] = useState('')
   const [cantidad, setCantidad] = useState('')
@@ -38,7 +38,6 @@ export function EntryForm({ productos, profileId, onDone }: { productos: Product
         productoId: producto.id,
         cantidadBase,
         nota: nota.trim() || null,
-        profileId,
       })
       onDone()
     } catch (caught) {

@@ -4,13 +4,16 @@ import useSWR from 'swr'
 import { Box, Calculator, CircleDollarSign, Package, ReceiptText, ShoppingCart, Sparkles, WalletCards } from 'lucide-react'
 import { Metric, Quick } from '@/components/ui-pieces'
 import { formatActivityDate } from '@/lib/ecolimpieza/dates'
-import { HOME_KEY, fetchHomeData } from '@/lib/ecolimpieza/data'
+import { resumenCaja } from '@/lib/ecolimpieza/caja'
+import { CAJA_KEY, HOME_KEY, fetchCajaData, fetchHomeData } from '@/lib/ecolimpieza/data'
 import { formatCurrency, stockStatus } from '@/lib/ecolimpieza/units'
 
 type ActivityItem = { id: string; titulo: string; monto: string; at: string }
 
 export function HomeView({ onNavigate }: { onNavigate: (section: string) => void }) {
   const { data, error } = useSWR(HOME_KEY, fetchHomeData)
+  const { data: cajaData } = useSWR(CAJA_KEY, fetchCajaData)
+  const resumen = cajaData ? resumenCaja(cajaData) : null
   const fallbackNote = error ? 'No pudimos cargar este dato' : 'Cargando…'
 
   const ventasHoy = data?.ventasHoy ?? []
@@ -56,8 +59,8 @@ export function HomeView({ onNavigate }: { onNavigate: (section: string) => void
         <Metric
           icon={<WalletCards size={15} />}
           title="Total en efectivo"
-          value={data && data.aperturaCaja !== null ? formatCurrency(data.aperturaCaja) : '—'}
-          note={data ? (data.aperturaCaja === null ? 'No hay caja abierta' : 'Apertura de la caja abierta') : fallbackNote}
+          value={resumen ? formatCurrency(resumen.efectivoEsperado) : '—'}
+          note={cajaData ? (resumen ? 'Efectivo esperado en caja' : 'No hay caja abierta') : fallbackNote}
         />
         <Metric
           icon={<Package size={15} />}

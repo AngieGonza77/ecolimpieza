@@ -12,7 +12,7 @@ import { baseLabel, formatQuantity, toUnidad } from '@/lib/ecolimpieza/units'
 
 type ActivePanel = 'none' | 'new-product' | 'entry'
 
-export function InventoryView({ isJefa, profileId }: { isJefa: boolean; profileId: string }) {
+export function InventoryView({ isJefa }: { isJefa: boolean }) {
   const { data, error } = useSWR(INVENTORY_KEY, fetchInventoryData)
   const [query, setQuery] = useState('')
   const [activePanel, setActivePanel] = useState<ActivePanel>('none')
@@ -71,7 +71,7 @@ export function InventoryView({ isJefa, profileId }: { isJefa: boolean; profileI
 
       {isJefa && activePanel === 'new-product' && <NewProductForm onDone={() => setActivePanel('none')} />}
       {isJefa && activePanel === 'entry' && (
-        <EntryForm productos={productos} profileId={profileId} onDone={() => setActivePanel('none')} />
+        <EntryForm productos={productos} onDone={() => setActivePanel('none')} />
       )}
 
       {error && (

@@ -12,13 +12,15 @@ import {
   ReceiptText,
   Settings,
   ShoppingCart,
-  Users,
   WalletCards,
   type LucideIcon,
 } from 'lucide-react'
+import { CajaView } from '@/components/caja-view'
+import { GastoView } from '@/components/gasto-view'
 import { HomeView } from '@/components/home-view'
 import { InventoryView } from '@/components/inventory-view'
 import { PlaceholderView } from '@/components/placeholder-view'
+import { VentasView } from '@/components/ventas-view'
 import { Brand } from '@/components/ui-pieces'
 import { signOut } from '@/lib/ecolimpieza/session'
 import type { Profile } from '@/lib/ecolimpieza/types'
@@ -33,7 +35,6 @@ const SECTIONS: Section[] = [
   { id: 'Registrar gasto', icon: ReceiptText, jefaOnly: false },
   { id: 'Mis ventas', icon: ClipboardList, jefaOnly: false },
   { id: 'Productos e inventario', icon: Package, jefaOnly: false },
-  { id: 'Clientes', icon: Users, jefaOnly: false },
   { id: 'Caja y cierres', icon: WalletCards, jefaOnly: false },
   { id: 'Informes', icon: FileBarChart, jefaOnly: true },
   { id: 'Usuarios', icon: BriefcaseBusiness, jefaOnly: true },
@@ -56,7 +57,10 @@ export function AppShell({ profile }: { profile: Profile }) {
 
   function renderSection() {
     if (section === 'Inicio') return <HomeView onNavigate={setSection} />
-    if (section === 'Productos e inventario') return <InventoryView isJefa={isJefa} profileId={profile.id} />
+    if (section === 'Productos e inventario') return <InventoryView isJefa={isJefa} />
+    if (section === 'Caja y cierres') return <CajaView profile={profile} />
+    if (section === 'Registrar gasto') return <GastoView profile={profile} />
+    if (section === 'Mis ventas') return <VentasView profile={profile} />
     return <PlaceholderView title={section} />
   }
 

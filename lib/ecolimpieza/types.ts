@@ -46,6 +46,22 @@ export type Venta = {
   created_at: string
 }
 
+export type EstadoCaja = 'abierta' | 'cierre_informativo' | 'cerrada_definitiva'
+
+export type CajaSesion = {
+  id: string
+  fecha: string
+  usuario_apertura_id: string
+  monto_apertura: number
+  estado: EstadoCaja
+  efectivo_contado: number | null
+  diferencia: number | null
+  observaciones: string | null
+  cerrada_por_id: string | null
+  cerrada_at: string | null
+  created_at: string
+}
+
 export type Gasto = {
   id: string
   concepto: string
