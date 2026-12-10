@@ -106,7 +106,7 @@ export function ProductEditor({ producto, presentaciones, onDone }: { producto: 
       <form onSubmit={handleSubmit}>
         <div className="form-grid">
           <label className="form-field">
-            Nombre
+            Nombre del producto (ej. Power líquido, Oxígeno activo)
             <input className="eco-input" value={nombre} onChange={(event) => setNombre(event.target.value)} required />
           </label>
           <label className="form-field">
@@ -131,11 +131,11 @@ export function ProductEditor({ producto, presentaciones, onDone }: { producto: 
             <legend>Presentación {index + 1}{draft.id ? '' : ' (nueva)'}</legend>
             <div className="form-grid">
               <label className="form-field">
-                Nombre
+                Tamaño / Presentación (ej. 500 ml, 1 Litro, 1 Libra)
                 <input className="eco-input" value={draft.nombre} onChange={(event) => updateDraft(draft.key, { nombre: event.target.value })} />
               </label>
               <label className="form-field">
-                Equivalencia ({baseLabel(unidad)})
+                Cantidad que descuenta del inventario ({baseLabel(unidad)})
                 <input type="number" min="0" step="any" className="eco-input" value={draft.equivalencia} onChange={(event) => updateDraft(draft.key, { equivalencia: event.target.value })} />
               </label>
               <label className="form-field">

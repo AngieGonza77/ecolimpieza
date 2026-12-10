@@ -251,11 +251,13 @@ export async function saveConfiguracion(input: { nombreNegocio: string; descuent
 }
 
 export async function updateOwnName(profileId: string, nombreCompleto: string): Promise<void> {
-  const { error } = await createClient()
+  const { data, error } = await createClient()
     .from('profiles')
     .update({ nombre_completo: nombreCompleto, updated_at: new Date().toISOString() })
     .eq('id', profileId)
+    .select('id')
   if (error) throw error
+  if (!data?.length) throw new Error('Tu cuenta no tiene permiso para cambiar el nombre.')
 
   await mutate(SESSION_KEY)
 }

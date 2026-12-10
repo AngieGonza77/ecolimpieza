@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import {
-  Bell,
   BriefcaseBusiness,
   ClipboardList,
   FileBarChart,
@@ -21,8 +20,11 @@ import { GastoView } from '@/components/gasto-view'
 import { HomeView } from '@/components/home-view'
 import { InformesView } from '@/components/informes-view'
 import { InventoryView } from '@/components/inventory-view'
+import { MobileMoreSheet } from '@/components/mobile-more-sheet'
+import { NotificationsButton } from '@/components/notifications-button'
 import { NuevaVentaView } from '@/components/nueva-venta-view'
 import { PlaceholderView } from '@/components/placeholder-view'
+import { ProfileDialog } from '@/components/profile-dialog'
 import { UsuariosView } from '@/components/usuarios-view'
 import { VentasView } from '@/components/ventas-view'
 import { Brand } from '@/components/ui-pieces'
@@ -45,6 +47,8 @@ const SECTIONS: Section[] = [
   { id: 'Configuración', icon: Settings, jefaOnly: true },
 ]
 
+const MOBILE_MORE_SECTIONS = ['Registrar gasto', 'Mis ventas', 'Caja y cierres', 'Informes', 'Usuarios', 'Configuración']
+
 function initialsOf(fullName: string): string {
   return fullName
     .split(' ')
@@ -56,16 +60,24 @@ function initialsOf(fullName: string): string {
 
 export function AppShell({ profile }: { profile: Profile }) {
   const [section, setSection] = useState('Inicio')
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const isJefa = profile.rol === 'jefa'
   const visibleSections = SECTIONS.filter((item) => isJefa || !item.jefaOnly)
+  const moreSections = visibleSections.filter((item) => MOBILE_MORE_SECTIONS.includes(item.id))
+
+  function navigate(next: string) {
+    setSection(next)
+    setMoreOpen(false)
+  }
 
   function renderSection() {
-    if (section === 'Inicio') return <HomeView onNavigate={setSection} />
-    if (section === 'Productos e inventario') return <InventoryView isJefa={isJefa} />
-    if (section === 'Caja y cierres') return <CajaView profile={profile} />
+    if (section === 'Inicio') return <HomeView onNavigate={navigate} />
+    if (section === 'Nueva venta') return <NuevaVentaView profile={profile} />
     if (section === 'Registrar gasto') return <GastoView profile={profile} />
     if (section === 'Mis ventas') return <VentasView profile={profile} />
-    if (section === 'Nueva venta') return <NuevaVentaView profile={profile} />
+    if (section === 'Productos e inventario') return <InventoryView isJefa={isJefa} />
+    if (section === 'Caja y cierres') return <CajaView profile={profile} />
     if (isJefa && section === 'Informes') return <InformesView />
     if (isJefa && section === 'Usuarios') return <UsuariosView profile={profile} />
     if (isJefa && section === 'Configuración') return <ConfiguracionView profile={profile} />
@@ -84,7 +96,7 @@ export function AppShell({ profile }: { profile: Profile }) {
               key={id}
               className={section === id ? 'active' : ''}
               aria-current={section === id ? 'page' : undefined}
-              onClick={() => setSection(id)}
+              onClick={() => navigate(id)}
             >
               <Icon size={17} strokeWidth={section === id ? 2.5 : 1.8} />
               <span>{id}</span>
@@ -111,33 +123,49 @@ export function AppShell({ profile }: { profile: Profile }) {
           </div>
           <div className="top-actions">
             <button type="button" className="period">Este mes⌄</button>
-            <button type="button" className="icon-btn" aria-label="Notificaciones">
-              <Bell size={17} />
+            <NotificationsButton onNavigate={navigate} />
+            <button
+              type="button"
+              className="avatar avatar-button"
+              aria-label="Abrir mi perfil"
+              aria-haspopup="dialog"
+              onClick={() => setProfileOpen(true)}
+            >
+              {initialsOf(profile.nombre_completo)}
             </button>
-            <div className="avatar" aria-hidden="true">{initialsOf(profile.nombre_completo)}</div>
           </div>
         </header>
         {renderSection()}
       </main>
 
       <nav className="mobile-bar" aria-label="Navegación móvil">
-        <button type="button" className={section === 'Inicio' ? 'active' : ''} aria-current={section === 'Inicio' ? 'page' : undefined} onClick={() => setSection('Inicio')}>
+        <button type="button" className={section === 'Inicio' ? 'active' : ''} aria-current={section === 'Inicio' ? 'page' : undefined} onClick={() => navigate('Inicio')}>
           <House size={18} />
           <span>Inicio</span>
         </button>
-        <button type="button" className={section === 'Nueva venta' ? 'active' : ''} aria-current={section === 'Nueva venta' ? 'page' : undefined} onClick={() => setSection('Nueva venta')}>
+        <button type="button" className={section === 'Nueva venta' ? 'active' : ''} aria-current={section === 'Nueva venta' ? 'page' : undefined} onClick={() => navigate('Nueva venta')}>
           <ShoppingCart size={18} />
           <span>Venta</span>
         </button>
-        <button type="button" className={section === 'Productos e inventario' ? 'active' : ''} aria-current={section === 'Productos e inventario' ? 'page' : undefined} onClick={() => setSection('Productos e inventario')}>
+        <button type="button" className={section === 'Productos e inventario' ? 'active' : ''} aria-current={section === 'Productos e inventario' ? 'page' : undefined} onClick={() => navigate('Productos e inventario')}>
           <Package size={18} />
           <span>Inventario</span>
         </button>
-        <button type="button">
+        <button type="button" aria-haspopup="dialog" aria-expanded={moreOpen} onClick={() => setMoreOpen(true)}>
           <Menu size={18} />
           <span>Más</span>
         </button>
       </nav>
+
+      {moreOpen && (
+        <MobileMoreSheet
+          sections={moreSections}
+          onNavigate={navigate}
+          onSignOut={() => signOut()}
+          onClose={() => setMoreOpen(false)}
+        />
+      )}
+      {profileOpen && <ProfileDialog profile={profile} onClose={() => setProfileOpen(false)} />}
     </div>
   )
 }

@@ -51,6 +51,13 @@ export function NewProductForm({ onDone }: { onDone: () => void }) {
     setPresentaciones((drafts) => drafts.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)))
   }
 
+  function changeUnidad(value: UnidadBase) {
+    setUnidadBase(value)
+    if (value === 'unidad') {
+      setPresentaciones((drafts) => drafts.map((draft, index) => (index === 0 ? { ...draft, nombre: 'Unidad', equivalencia: '1' } : draft)))
+    }
+  }
+
   function removeDraft(key: string) {
     setPresentaciones((drafts) => drafts.filter((draft) => draft.key !== key))
   }
@@ -105,7 +112,7 @@ export function NewProductForm({ onDone }: { onDone: () => void }) {
         </div>
         <div className="form-grid">
           <label className="form-field">
-            Nombre
+            Nombre del producto (ej. Power líquido, Oxígeno activo)
             <input className="eco-input" value={nombre} onChange={(event) => setNombre(event.target.value)} required />
           </label>
           <label className="form-field">
@@ -114,7 +121,7 @@ export function NewProductForm({ onDone }: { onDone: () => void }) {
           </label>
           <label className="form-field">
             Unidad base
-            <select className="eco-select" value={unidadBase} onChange={(event) => setUnidadBase(event.target.value as UnidadBase)}>
+            <select className="eco-select" value={unidadBase} onChange={(event) => changeUnidad(event.target.value as UnidadBase)}>
               {UNIDAD_CHOICES.map((choice) => (
                 <option key={choice.value} value={choice.value}>
                   {choice.label}
@@ -149,11 +156,11 @@ export function NewProductForm({ onDone }: { onDone: () => void }) {
             </div>
             <div className="form-grid">
               <label className="form-field">
-                Nombre
+                Tamaño / Presentación (ej. 500 ml, 1 Litro, 1 Libra)
                 <input className="eco-input" value={draft.nombre} onChange={(event) => updateDraft(draft.key, { nombre: event.target.value })} />
               </label>
               <label className="form-field">
-                Equivalencia ({baseLabel(unidadBase)})
+                Cantidad que descuenta del inventario ({baseLabel(unidadBase)})
                 <input type="number" min="0" step="any" className="eco-input" value={draft.equivalencia} onChange={(event) => updateDraft(draft.key, { equivalencia: event.target.value })} />
               </label>
               <label className="form-field">

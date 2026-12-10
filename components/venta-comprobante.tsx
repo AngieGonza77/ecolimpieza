@@ -1,71 +1,90 @@
 'use client'
 
-import { formatActivityDate } from '@/lib/ecolimpieza/dates'
+import useSWR from 'swr'
+import { fetchVentaDetalle, type VentaDetalle } from '@/lib/ecolimpieza/venta-detalle'
 import { formatCurrency, formatQuantity } from '@/lib/ecolimpieza/units'
 
-export type ReceiptLine = { nombre: string; presentacion: string; cantidad: number; precio: number }
-export type Receipt = {
-  ventaId: string
-  fecha: string
-  lineas: ReceiptLine[]
-  envases: number
-  descuento: number
-  subtotal: number
-  total: number
-  pagos: { metodo: string; monto: number }[]
+const ticketDateFormat = new Intl.DateTimeFormat('es', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
+export function VentaComprobante({ detalle }: { detalle: VentaDetalle }) {
+  return (
+    <article className="ticket ticket-print" aria-label={`Comprobante de venta ${detalle.numero}`}>
+      <header className="ticket-header">
+        <strong className="ticket-title">{detalle.negocio}</strong>
+        <p>Comprobante de Venta #{detalle.numero}</p>
+        <p>{ticketDateFormat.format(new Date(detalle.fecha))}</p>
+        <p>Vendedora: {detalle.vendedora}</p>
+      </header>
+      <div className="ticket-rule" />
+      <ul className="ticket-lines">
+        {detalle.lineas.map((linea, index) => (
+          <li key={index} className="ticket-row">
+            <span className="ticket-item">
+              {formatQuantity(linea.cantidad)} x {linea.nombre} - {linea.presentacion}
+            </span>
+            <span>{formatCurrency(linea.subtotal)}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="ticket-rule" />
+      <p className="ticket-row">
+        <span>Subtotal</span>
+        <span>{formatCurrency(detalle.subtotal)}</span>
+      </p>
+      {detalle.descuento > 0 && (
+        <p className="ticket-row">
+          <span>Descuento envases ({detalle.envases})</span>
+          <span>−{formatCurrency(detalle.descuento)}</span>
+        </p>
+      )}
+      <p className="ticket-row ticket-total">
+        <span>TOTAL</span>
+        <span>{formatCurrency(detalle.total)}</span>
+      </p>
+      <div className="ticket-rule" />
+      <p>Pagos recibidos:</p>
+      {detalle.pagos.map((pago, index) => (
+        <p key={index} className="ticket-row">
+          <span>{pago.metodo}</span>
+          <span>{formatCurrency(pago.monto)}</span>
+        </p>
+      ))}
+      <p className="ticket-footer">¡Gracias por su compra!</p>
+    </article>
+  )
 }
 
-export function VentaComprobante({ receipt, onNewSale }: { receipt: Receipt; onNewSale: () => void }) {
+export function VentaComprobanteById({ ventaId, onNewSale }: { ventaId: string; onNewSale?: () => void }) {
+  const { data, error } = useSWR(`ecolimpieza:venta:${ventaId}`, () => fetchVentaDetalle(ventaId))
+
+  if (error) {
+    return (
+      <p role="alert" className="form-error">
+        No pudimos cargar el comprobante. Intenta de nuevo.
+      </p>
+    )
+  }
+  if (!data) return <p className="muted-note">Cargando comprobante…</p>
+
   return (
-    <section className="panel receipt" aria-labelledby="comprobante-title">
-      <div className="panel-title">
-        <h2 id="comprobante-title">Venta registrada</h2>
-        <span>{formatActivityDate(receipt.fecha)}</span>
-      </div>
-      <ul className="activity-list">
-        {receipt.lineas.map((linea, index) => (
-          <li key={index} className="activity-item">
-            <div>
-              <b>{linea.nombre}</b>
-              <small>
-                {linea.presentacion} × {formatQuantity(linea.cantidad)} · {formatCurrency(linea.precio)} c/u
-              </small>
-            </div>
-            <strong>{formatCurrency(linea.cantidad * linea.precio)}</strong>
-          </li>
-        ))}
-      </ul>
-      <div className="receipt-totals">
-        <p>
-          <span>Subtotal</span>
-          <strong>{formatCurrency(receipt.subtotal)}</strong>
-        </p>
-        <p>
-          <span>Envases devueltos ({receipt.envases})</span>
-          <strong>−{formatCurrency(receipt.descuento)}</strong>
-        </p>
-        <p className="receipt-total">
-          <span>Total</span>
-          <strong>{formatCurrency(receipt.total)}</strong>
-        </p>
-      </div>
-      <ul className="activity-list">
-        {receipt.pagos.map((pago, index) => (
-          <li key={index} className="activity-item">
-            <span>{pago.metodo}</span>
-            <strong>{formatCurrency(pago.monto)}</strong>
-          </li>
-        ))}
-      </ul>
-      <p className="muted-note">Comprobante {receipt.ventaId.slice(0, 8)}</p>
-      <div className="form-actions">
+    <div className="receipt">
+      <VentaComprobante detalle={data} />
+      <div className="form-actions no-print">
         <button type="button" className="ghost-btn" onClick={() => window.print()}>
-          Imprimir comprobante
+          Imprimir comprobante (58mm)
         </button>
-        <button type="button" className="primary-btn" onClick={onNewSale}>
-          Iniciar nueva venta
-        </button>
+        {onNewSale && (
+          <button type="button" className="primary-btn" onClick={onNewSale}>
+            Iniciar nueva venta
+          </button>
+        )}
       </div>
-    </section>
+    </div>
   )
 }

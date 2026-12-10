@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react'
 import useSWR from 'swr'
 import { Plus, Trash2 } from 'lucide-react'
-import { VentaComprobante, type Receipt } from '@/components/venta-comprobante'
+import { VentaComprobanteById } from '@/components/venta-comprobante'
 import { CONFIG_KEY, fetchConfiguracion } from '@/lib/ecolimpieza/admin-data'
 import { METODOS_DIGITALES, isCajaOperational, type MetodoPago } from '@/lib/ecolimpieza/caja'
 import { CAJA_KEY, INVENTORY_KEY, fetchCajaData, fetchInventoryData } from '@/lib/ecolimpieza/data'
@@ -45,10 +45,10 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
   const [pagos, setPagos] = useState<PagoDraft[]>([newPago()])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const [receipt, setReceipt] = useState<Receipt | null>(null)
+  const [receiptId, setReceiptId] = useState<string | null>(null)
 
-  if (receipt) {
-    return <VentaComprobante receipt={receipt} onNewSale={() => setReceipt(null)} />
+  if (receiptId) {
+    return <VentaComprobanteById ventaId={receiptId} onNewSale={() => setReceiptId(null)} />
   }
 
   const cajaActual = caja?.caja ?? null
@@ -114,16 +114,7 @@ export function NuevaVentaView({ profile }: { profile: Profile }) {
         })),
         pagos: pagosValidos,
       })
-      setReceipt({
-        ventaId,
-        fecha: new Date().toISOString(),
-        lineas: cart.map((item) => ({ nombre: item.nombre, presentacion: item.presentacion, cantidad: item.cantidad, precio: item.precio })),
-        envases: envasesNumero,
-        descuento,
-        subtotal,
-        total,
-        pagos: pagosValidos,
-      })
+      setReceiptId(ventaId)
       setCart([])
       setEnvases('0')
       setPagos([newPago()])
